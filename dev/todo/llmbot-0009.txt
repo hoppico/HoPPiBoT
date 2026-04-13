@@ -1,5 +1,0 @@
-Add a specific admin command to delete a specific user saved files that the admin mentions.
-For example, the admin sends /memfree <user_id> <ogg>, it only deletes the ogg files inside the user chats directory.
-Add this admin command to the list of /help
-after the deletion, log the time, and what has been requested, and the number of files that was deleted.
-Write proper test for it.

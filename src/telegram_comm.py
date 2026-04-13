@@ -128,6 +128,7 @@ async def admin_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/update - Upload a ZIP archive (bot.py + src/) or reply to a .zip to hot-swap code\n"
         "/llmmodel &lt;model_name&gt; - Update the configured LLM model and restart\n"
         "/ollamaaccount &lt;account&gt; - Update the Ollama account used and restart\n"
+        "/memfree &lt;user_id&gt; &lt;ext&gt; - Delete saved files of the given extension for a user\n"
         "/restart - Restart the llmbot service on the host machine\n"
         "/help - Display this command list"
     )
@@ -506,6 +507,61 @@ async def admin_getchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await message.reply_document(document=doc, filename=f"user_{target_user}_chat.txt")
     else:
         await message.reply_text(f"❌ No chat log found for user ID: {target_user}")
+
+
+async def admin_memfree(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Admin command to remove files of a specific extension for a user.
+
+    Usage: /memfree <user_id> <ext>
+    Example: /memfree 12345678 ogg
+    """
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    args = getattr(context, 'args', [])
+    if not args or len(args) < 2:
+        await message.reply_text("⚠️ <b>Usage:</b> /memfree <user_id> <ext>\nExample: /memfree 12345678 ogg", parse_mode=ParseMode.HTML)
+        return
+
+    target_user = args[0].replace('user_', '')
+    if not target_user.isdigit():
+        await message.reply_text("❌ Invalid user ID format. Must be numeric.")
+        return
+
+    ext = args[1].lstrip('.').lower()
+
+    # Use the configured chat base directory so tests can patch `config.BASE_CHAT_DIR`
+    user_dir = os.path.join(config.BASE_CHAT_DIR, f"user_{target_user}")
+    if not os.path.exists(user_dir) or not os.path.isdir(user_dir):
+        await message.reply_text(f"❌ No user data found for user_{target_user}.")
+        return
+
+    deleted = 0
+    for fname in os.listdir(user_dir):
+        if fname.lower().endswith('.' + ext):
+            fp = os.path.join(user_dir, fname)
+            try:
+                os.remove(fp)
+                deleted += 1
+            except Exception as e:
+                log_admin_event('error', f'Failed to delete {fp}: {e}')
+
+    # Log the action with a timestamp via log_admin_event
+    log_admin_event('info', f'memfree requested by admin: user_{target_user}, ext=.{ext}, deleted={deleted}')
+
+    try:
+        await message.reply_text(f"✅ Deleted {deleted} .{ext} files for user_{target_user}", parse_mode=ParseMode.HTML)
+    except Exception:
+        pass
 
 
 async def admin_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -1121,6 +1177,7 @@ def register_handlers(app, current_script_path: str):
     app.add_handler(CommandHandler("users", admin_users))
     app.add_handler(CommandHandler("getchat", admin_getchat))
     app.add_handler(CommandHandler("llmmodel", admin_llmmodel))
+    app.add_handler(CommandHandler("memfree", admin_memfree))
     app.add_handler(CommandHandler("ollamaaccount", admin_ollamaaccount))
     # Handle inline admin buttons
     app.add_handler(CallbackQueryHandler(admin_button_callback))

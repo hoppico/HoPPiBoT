@@ -37,6 +37,11 @@ Admin Handlers
 - `admin_log(update, context)`:
   - Replies with hardware status (disk/free, memory) and attaches today's admin log file if present.
   - The reply also includes the current bot `Version` and the `release date` read from `src/version.data` when present so admins can quickly see which release is running.
+
+- `memfree(update, context)`:
+  - `/memfree <user_id> <ext>` — Admin-only command to delete files matching the given extension
+    from the per-user `chats/user_<user_id>/` directory. Replies with a summary
+    of how many files were removed and logs the action to the admin log.
   - Replies with hardware status (disk/free, memory) and attaches today's admin log file if present. The reply now also includes a short "tail" (last 5 lines) of the most recent admin log file so admins can quickly inspect recent errors inline.
 - `admin_users(update, context)`:
   - Lists `BASE_CHAT_DIR` subfolders along with storage usage computed via `get_folder_size()`.

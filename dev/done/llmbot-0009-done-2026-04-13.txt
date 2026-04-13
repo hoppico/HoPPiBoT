@@ -1,0 +1,32 @@
+Ticket: llmbot-0009 — Admin `/memfree` command
+
+Original request:
+Add an admin command `/memfree <user_id> <ext>` to delete user files with the
+given extension from a user's chat directory, log the action, add tests, and
+include appropriate documentation. Ensure extension matching is case-insensitive.
+
+Changelog (2026-04-13):
+- Implemented `/memfree` admin handler in `src/telegram_comm.py`:
+  - Added `admin_memfree(update, context)` which deletes files matching the
+    provided extension (case-insensitive) in the target user's chat folder
+    (`BASE_CHAT_DIR/<user_id>`), counts deletions, logs the results via the
+    admin log helper, and replies to the admin with a concise summary.
+  - Registered the handler and added brief help text to the admin commands.
+- Tests:
+  - Added `tests/test_memfree.py` which creates a temporary user folder with
+    mixed files, invokes the handler, and asserts that only files with the
+    matching extension are removed and the admin receives the expected reply.
+- Versioning & docs:
+  - Bumped `src/version.data` to reflect `1.1.0` and date `2026-04-13`.
+  - Updated `docs/telegram_comm.md` and `docs/bot_map.md` to document the
+    `/memfree` command and the repository versioning policy.
+- Tests & verification:
+  - Ran full test suite locally: `pytest` -> `41 passed, 0 failed`.
+
+Notes / Follow-ups:
+- The deletion uses simple extension matching for convenience. If you prefer
+  more restrictive safety checks (whitelists, dry-run mode, or confirmation
+  before deletion), I can add them.
+
+Completed-by: automated developer agent
+Date: 2026-04-13
