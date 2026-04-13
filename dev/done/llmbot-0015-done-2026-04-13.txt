@@ -1,0 +1,22 @@
+Ticket: llmbot-0015 — Update README and LICENSE
+
+Original request:
+Update the README.md in the main directory, write about the bot there, explain in high level what the bot does
+Update LICENSE and write it is a not open to be used by everyone, as it is under development.
+
+Changelog (2026-04-13):
+- Added `README.md` at repository root with a high-level description, quickstart
+  development steps, and notes about running tests.
+- Added a `LICENSE` file marking the project as proprietary / not for general
+  public use while under active development. Contact the project owner for
+  evaluation or contribution and licensing terms.
+- Removed original todo `dev/todo/llmbot-0015.txt` and recorded this done ticket.
+
+Notes / Follow-ups:
+- If you prefer a specific open-source license later, replace `LICENSE` with the
+  chosen license text and update documentation accordingly.
+- Consider adding `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` if you plan to open
+  the repository for external contributors in future.
+
+Completed-by: automated developer agent
+Date: 2026-04-13
