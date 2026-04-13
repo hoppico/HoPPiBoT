@@ -113,7 +113,7 @@ async def perform_update(document, context, current_script_path: str) -> str:
             if os.path.exists(src_dir):
                 _add_tree(src_dir)
 
-            docs_dir = os.path.join(script_dir, 'documentation')
+            docs_dir = os.path.join(script_dir, 'docs')
             if os.path.exists(docs_dir):
                 _add_tree(docs_dir)
 

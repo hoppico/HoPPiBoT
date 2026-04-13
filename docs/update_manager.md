@@ -1,20 +1,20 @@
 # src/update_manager.py — Safe ZIP-based Update Manager
 
 Purpose
-- Perform atomic, auditable updates of the running bot by accepting a ZIP archive uploaded via Telegram. The module creates a full zip backup of the current `bot.py` and `src/` tree and then extracts the uploaded archive in-place.
+- Perform atomic, auditable updates of the running bot by accepting a ZIP archive uploaded via Telegram. The module creates a full zip backup of the current `bot.py` and `src/` tree, extracts the uploaded archive into a temporary directory for validation, and then moves the new files into place (reducing the chance of partially-applied updates).
 
 Public Functions
 - `perform_update(document, context, current_script_path: str) -> str` (async):
   - Downloads the uploaded `.zip` file to a temporary path.
   - Validates that the uploaded archive contains a top-level `bot.py` and a `src/` directory; raises `RuntimeError` otherwise.
-  - Creates an `Older_versions/` directory next to `current_script_path` and writes a timestamped backup zip (now named `YYYY-MM-DD-HH-MM-SS-bot_backup_<version>.zip` when `src/version.data` is present) that contains the current `bot.py`, the entire `src/` tree, and, when present, the `documentation/` and `tests/` directories. Backing up docs and tests preserves maintenance artifacts and CI configuration.
+  - Creates an `Older_versions/` directory next to `current_script_path` and writes a timestamped backup zip (now named `YYYY-MM-DD-HH-MM-SS-bot_backup_<version>.zip` when `src/version.data` is present) that contains the current `bot.py`, the entire `src/` tree, and, when present, the `docs/` and `tests/` directories. Backing up docs and tests preserves maintenance artifacts and CI configuration.
   - Validates extracted paths (ZipSlip protection) and archive integrity, then extracts the uploaded archive into a temporary directory. After sanity checks the new files are moved into place and the update is performed. This reduces the chance of partially-applied updates.
   - Cleans up temporary files and returns the backup filename on success.
 
 Design Rationale & Safety
 - ZIP-only updates: The project now accepts only `.zip` archives for updates. This makes it simple to replace multiple files atomically and to ensure the running layout (`bot.py` + `src/`) is replaced consistently.
 - Backups: The code creates a timestamped zip backup in `Older_versions/` so an operator can manually restore the previous state if necessary.
-- Zip path safety: The extraction step checks each member path to prevent path traversal (ZipSlip) by confirming the absolute member path starts with the expected project directory prefix.
+- Zip path safety: Uploaded archive members are validated before extraction. The update manager rejects absolute member names and any paths containing parent-directory references (`..`), which prevents path traversal (ZipSlip) attacks.
 - Required contents: The uploaded zip must include a top-level `bot.py` and a `src/` directory. This validation prevents accidental partial updates.
 
 Limitations & Suggestions

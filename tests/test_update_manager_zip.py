@@ -72,8 +72,8 @@ class TestUpdateManagerZip(unittest.TestCase):
             with open(old_file, 'w', encoding='utf-8') as f:
                 f.write('old module')
 
-            # Add documentation and tests folders to the current layout
-            docs_dir = os.path.join(tmpdir, 'documentation')
+            # Add docs and tests folders to the current layout
+            docs_dir = os.path.join(tmpdir, 'docs')
             os.makedirs(docs_dir, exist_ok=True)
             old_doc = os.path.join(docs_dir, 'old_doc.md')
             with open(old_doc, 'w', encoding='utf-8') as f:
@@ -90,7 +90,7 @@ class TestUpdateManagerZip(unittest.TestCase):
             with zipfile.ZipFile(bio, 'w', zipfile.ZIP_DEFLATED) as zf:
                 zf.writestr('bot.py', 'print("new main")\n')
                 zf.writestr('src/module.py', 'print("new module")\n')
-                zf.writestr('documentation/new_doc.md', '# new doc')
+                zf.writestr('docs/new_doc.md', '# new doc')
                 zf.writestr('tests/new_test.py', 'print("new test")')
             zip_bytes = bio.getvalue()
 
@@ -125,13 +125,13 @@ class TestUpdateManagerZip(unittest.TestCase):
             with open(os.path.join(tmpdir, 'src', 'module.py'), 'r', encoding='utf-8') as f:
                 self.assertIn('new module', f.read())
 
-            # Check documentation and tests were replaced and backup contains old files
+            # Check docs and tests were replaced and backup contains old files
             with zipfile.ZipFile(backup_path, 'r') as zf:
                 members = zf.namelist()
-                self.assertIn('documentation/old_doc.md', members)
+                self.assertIn('docs/old_doc.md', members)
                 self.assertIn('tests/old_test.py', members)
 
-            with open(os.path.join(tmpdir, 'documentation', 'new_doc.md'), 'r', encoding='utf-8') as f:
+            with open(os.path.join(tmpdir, 'docs', 'new_doc.md'), 'r', encoding='utf-8') as f:
                 self.assertIn('new doc', f.read())
             with open(os.path.join(tmpdir, 'tests', 'new_test.py'), 'r', encoding='utf-8') as f:
                 self.assertIn('new test', f.read())

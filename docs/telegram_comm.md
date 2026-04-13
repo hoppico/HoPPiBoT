@@ -14,7 +14,7 @@ Admin Handlers
   - Initiates a `systemctl restart llmbot` via `subprocess.Popen`. Only accessible to admin. Logs the restart event.
 - `admin_update(update, context, current_script_path)`:
   - Controller for `/update` — accepts a `.zip` upload (or a reply to one) and delegates to `update_manager.perform_update(...)`. Only accessible to admin. On success, notifies admin and calls `admin_restart`.
-  - Note: The update process now also backs up and can replace the `documentation/` and `tests/` directories when present, preserving maintenance artifacts and CI test files during updates.
+  - Note: The update process now also backs up and can replace the `docs/` and `tests/` directories when present, preserving maintenance artifacts and CI test files during updates.
   - New behavior: the admin may also send the `.zip` file and set its caption to `/update` in the same message. The bot will detect a document message whose caption begins with `/update` and trigger the update flow (this complements the existing reply-based `/update` method).
 
 - `admin_llmmodel(update, context)`:

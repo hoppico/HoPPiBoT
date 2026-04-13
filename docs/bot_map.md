@@ -56,7 +56,10 @@ update is processed end-to-end).
 
 - `src/update_manager.py` — Safe update deployment helper.
   - `perform_update(document, context, current_script_path)` downloads a
-    .zip, validates structure, creates a backup, and extracts updates.
+    .zip, validates required structure (top-level `bot.py` and `src/`), creates a
+    timestamped backup (including `bot.py`, the `src/` tree and, when present,
+    `docs/` and `tests/`), extracts the uploaded archive into a temporary
+    directory for validation, and then moves the new files into place.
 
 ## Algorithm Flow (high-level)
 

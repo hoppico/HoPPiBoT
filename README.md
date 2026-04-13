@@ -14,11 +14,7 @@ High-level features
 Quick start (development)
 1. Create and activate a Python environment (e.g. micromamba/conda or venv)
 2. Install project dependencies (see `environment.yml` or create `requirements.txt`)
-3. Configure runtime secrets in a `.env` file at the project root (this
-   repository intentionally ignores `.env` from version control)
-   - `TELEGRAM_TOKEN` — Bot token from BotFather
-   - `ADMIN_USER_ID` — numeric Telegram admin user id
-4. Run the bot locally:
+3. Run the bot locally:
 
 ```bash
 python bot.py

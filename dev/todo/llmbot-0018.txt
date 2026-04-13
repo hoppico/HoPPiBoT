@@ -1,6 +1,0 @@
-For the update manager, the current process, backs up and only replaces `bot.py` and `src/` tree and then extracts the uploaded archive in-place.
-Now in the new version, I would like to include 'docs/' and 'tests/' as well. 
-All these folder should be backed up in the zip file, and then be replaced with the contents of the sent new backup zip file.
-Update related tests
-Update related docs
-versioning (x.y.z): increment y section
