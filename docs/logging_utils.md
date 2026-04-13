@@ -32,6 +32,9 @@ Maintenance Notes
 
 Testing
 - Tests can replace `BASE_CHAT_DIR` with a temporary directory and exercise `get_user_dir`, `log_to_file`, `get_folder_size`, and `enforce_folder_size_limit` (current test coverage exists in `tests/test_logging_utils.py`).
+- Added/verified tests:
+  - `tests/test_logging_utils.py` covers `enforce_folder_size_limit` cleanup behavior.
+  - `tests/test_pdf_utils_security.py` includes an oversize PDF rejection test (forces `PDF_MAX_BYTES` low to assert rejection).
 
 Security
 - This module does not accept external paths from users; path construction uses `os.path.join` with controlled values. Continue to avoid taking arbitrary user-supplied filesystem paths.

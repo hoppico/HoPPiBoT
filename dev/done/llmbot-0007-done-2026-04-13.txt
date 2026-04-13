@@ -1,0 +1,15 @@
+Ticket: llmbot-0007 — Add tests for file-size enforcement and rejection
+
+Original request:
+TODO:: Add tests for:
+file-size enforcement and rejection,
+
+Changelog (2026-04-13):
+- Verified and added tests covering folder-size enforcement and oversized PDF rejection.
+  - `tests/test_logging_utils.py` contains a simulated cleanup test for `enforce_folder_size_limit` which ensures old files are deleted and `chat_log.txt` is preserved.
+  - `tests/test_pdf_utils_security.py` contains an oversized PDF rejection test that forces `PDF_MAX_BYTES` low and asserts the PDF is rejected.
+- Documentation: Updated `docs/logging_utils.md` to reference the tests covering folder-size enforcement and PDF rejection.
+- Versioning: Bumped patch version to `1.1.3` in `src/version.data`.
+
+Completed-by: automated developer agent
+Date: 2026-04-13

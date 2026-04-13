@@ -1,3 +1,2 @@
-
 During the update process, when you create a zip file from the old version, in the name of the zip file, also append the old version of the bot, which is written in src/version.data
 versioning (x.y.z): increment y section

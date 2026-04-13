@@ -1,3 +1,0 @@
-TODO:: Add tests for:
-file-size enforcement and rejection,
-for versioning (x.y.z): increment z
