@@ -1,0 +1,30 @@
+Ticket: llmbot-0013 — Add versioning support and admin display
+
+Original request:
+I want to have a versioning system in the bot. and take care of each per each version release. To do it, I propose to start from version 1.0.0.
+to keep track of it, create a version.data file in src directory, and save the version there, together with the release date.
+Write this rule in the bot map: Whenever you implement a ticket, if the ticket indicates it is for a major version, you should increase the major version, else you can decide to change the other two digits of the version, based on the importance of the ticket you suggest. Update the date as well.
+Then, every time the admin sends /adminlog, in the message back to the admin, show the version and the date of release in version.data
+
+Changelog (2026-04-13):
+- Added `src/version.data` with initial release: `{"version": "1.0.0", "date": "2026-04-13"}`.
+- Implemented `_read_version_info()` helper in `src/telegram_comm.py` to read
+  version and release date from `src/version.data` (supports JSON and simple
+  whitespace fallback).
+- `admin_log` now includes the Version and release date (when available) at the
+  top of the hardware status reply so admins can quickly identify the running
+  release.
+- Added `tests/test_version_info.py` to validate admin_log includes the version
+  string when `src/version.data` is present.
+- Updated documentation:
+  - `docs/bot_map.md` — added a Versioning section describing `src/version.data`
+    and the ticket-driven version incrementing rule.
+  - `docs/telegram_comm.md` — noted admin_log shows the running version and date.
+
+Notes / Follow-ups:
+- Consider adding a small CLI or admin command to bump versions and create
+  release notes automatically (e.g., `/bumpversion minor`), which would also
+  update `src/version.data` and optionally tag the Git repo.
+
+Completed-by: automated developer agent
+Date: 2026-04-13

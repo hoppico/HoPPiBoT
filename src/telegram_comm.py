@@ -15,6 +15,7 @@ import shutil
 import html
 import asyncio
 import time
+import json
 from types import SimpleNamespace
 
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
@@ -72,6 +73,37 @@ async def send_rate_limited(user_id: int, send_callable):
         result = await send_callable()
         user_last_send[user_id] = time.monotonic()
         return result
+
+
+def _read_version_info():
+    """Read the repository version info from a simple `version.data` file
+    placed next to this module (src/version.data). The file is expected to be
+    JSON like: {"version": "1.0.0", "date": "2026-04-13"} but a simple
+    fallback parsing is attempted for other formats.
+    Returns a tuple: (version or None, date or None).
+    """
+    version_path = os.path.join(os.path.dirname(__file__), 'version.data')
+    try:
+        if not os.path.exists(version_path):
+            return None, None
+
+        with open(version_path, 'r', encoding='utf-8') as vf:
+            raw = vf.read().strip()
+            if not raw:
+                return None, None
+            try:
+                obj = json.loads(raw)
+                version = obj.get('version') or obj.get('ver')
+                date = obj.get('date') or obj.get('released') or obj.get('release_date')
+                return version, date
+            except Exception:
+                # Fallback: try a simple whitespace-separated line: "1.0.0 2026-04-13"
+                parts = raw.split()
+                if len(parts) >= 2:
+                    return parts[0], parts[1]
+                return raw, None
+    except Exception:
+        return None, None
 
 
 # Admin command: show available admin operations and inline buttons
@@ -352,9 +384,17 @@ async def admin_log(update: Update, context: ContextTypes.DEFAULT_TYPE):
     total_disk_gb = total_disk / (1024**3)
 
     mem_stats = subprocess.getoutput("free -h")
+    # Read version information (if available) and include it near the top
+    ver, rel_date = _read_version_info()
+    version_prefix = ""
+    if ver:
+        version_prefix = f"📦 <b>Version:</b> {html.escape(str(ver))}"
+        if rel_date:
+            version_prefix += f" (released: {html.escape(str(rel_date))})"
+        version_prefix += "\n\n"
 
     stats_msg = (
-        f"📊 <b>System Hardware Status</b>\n"
+        f"{version_prefix}📊 <b>System Hardware Status</b>\n"
         f"<b>Disk Free:</b> {free_disk_gb:.2f} GB / {total_disk_gb:.2f} GB\n\n"
         f"<b>Memory (RAM):</b>\n<pre>{mem_stats}</pre>"
     )

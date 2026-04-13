@@ -36,6 +36,7 @@ Admin Handlers
     - Admin-only actions (hardware status, user listing, updates) remain gated to `config.ADMIN_USER_ID`.
 - `admin_log(update, context)`:
   - Replies with hardware status (disk/free, memory) and attaches today's admin log file if present.
+  - The reply also includes the current bot `Version` and the `release date` read from `src/version.data` when present so admins can quickly see which release is running.
   - Replies with hardware status (disk/free, memory) and attaches today's admin log file if present. The reply now also includes a short "tail" (last 5 lines) of the most recent admin log file so admins can quickly inspect recent errors inline.
 - `admin_users(update, context)`:
   - Lists `BASE_CHAT_DIR` subfolders along with storage usage computed via `get_folder_size()`.

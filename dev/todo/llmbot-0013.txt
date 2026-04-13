@@ -1,4 +1,0 @@
-I want to have a versioning system in the bot. and take care of each per each version release. To do it, I propose to start from version 1.0.0.
-to keep track of it, create a version.data file in src directory, and save the version there, together with the release date.
-Write this rule in the bot map: Whenever you implement a ticket, if the ticket indicates it is for a major version, you should increase the major version, else you can decide to change the other two digits of the version, based on the importance of the ticket you suggest. Update the date as well.
-Then, every time the admin sends /adminlog, in the message back to the admin, show the version and the date of release in version.data

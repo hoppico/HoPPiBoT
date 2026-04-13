@@ -122,6 +122,17 @@ flowchart TD
 - To tweak storage limits: adjust `MAX_SIZE` and `TARGET_SIZE` in
   `src/logging_utils.py::enforce_folder_size_limit`.
 
+## Versioning
+
+- Repository version data is stored in `src/version.data` and should be
+  updated on releases. The file contains the released `version` and the
+  `date` of the release. Example JSON: `{"version": "1.0.0", "date": "2026-04-13"}`.
+- Versioning rule for tickets: Whenever you implement a ticket, if the
+  ticket indicates it is for a major version change, increment the major
+  version (X in X.Y.Z). Otherwise, decide whether a minor (Y) or patch (Z)
+  increment is appropriate based on the importance of the ticket. Update
+  the release date in `src/version.data` accordingly.
+
 
 ---
 
