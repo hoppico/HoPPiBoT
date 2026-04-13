@@ -87,6 +87,24 @@ class TestTemporaryMessages(unittest.TestCase):
                         self.assertTrue(bot.deleted)
                         self.assertIn((user_id, message.message_id + 100), bot.deleted)
 
+    def test_no_processing_message_on_edit_without_reply_doc(self):
+        """Editing a message that is NOT a reply to a document should not
+        create the 'Processing the referenced document...' status message.
+        """
+        user_id = 7777
+        edited_msg = DummyMessage(chat_id=user_id, message_id=20, text='Edited text')
+        bot = BotStub()
+
+        with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
+            with patch('src.llm.chat', return_value='ok'):
+                update = SimpleNamespace(message=None, edited_message=edited_msg)
+                context = SimpleNamespace(bot=bot)
+                asyncio.run(telegram_comm.handle_message(update, context))
+
+                # The specific 'Processing the referenced document...' string
+                # must NOT appear among the replies made on edit-only updates.
+                self.assertNotIn('🏖️ Processing the referenced document...', edited_msg.replies)
+
 
 if __name__ == '__main__':
     unittest.main()

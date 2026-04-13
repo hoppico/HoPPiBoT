@@ -723,8 +723,17 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if is_edit:
         highest_id_seen = user_highest_msg_id[user_id]
 
+        # Only show a 'processing referenced document' status when the
+        # edited message is a reply to a message that contains a document.
+        # Previously we always showed this status on any edit which caused
+        # an unrelated 'Processing the referenced document...' message to
+        # appear when the user simply edited text. Limit the helper to the
+        # reply-to-document case so edits without referenced documents are
+        # silent (no extra status message).
+        status_msg = None
         try:
-            status_msg = await message.reply_text("🏖️ Processing the referenced document...", parse_mode=ParseMode.HTML)
+            if getattr(message, 'reply_to_message', None) and getattr(message.reply_to_message, 'document', None):
+                status_msg = await message.reply_text("🏖️ Processing the referenced document...", parse_mode=ParseMode.HTML)
         except Exception:
             status_msg = None
 

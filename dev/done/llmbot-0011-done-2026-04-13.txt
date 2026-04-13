@@ -1,0 +1,21 @@
+Ticket: llmbot-0011 — Avoid spurious 'Processing referenced document' status on edits
+
+Original request:
+When a user edits a message in Telegram to have a response again from bot, by mistake, the bot writes this line:
+🏖️ Processing the referenced document...
+
+This is wrong in this situation and it should not happen. No message should be written in this case.
+
+Changelog (2026-04-13):
+- Fixed edit handling in `src/telegram_comm.py`:
+  - The handler no longer emits the temporary "🏖️ Processing the referenced document..." status when a user edits a message that is NOT a reply to a message containing a document.
+  - The status is now only shown when the edited message is a reply to a document (PDF/DOCX). This prevents spurious status messages on ordinary text edits.
+- Tests:
+  - Added `tests/test_temporary_messages.py::test_no_processing_message_on_edit_without_reply_doc` to assert no processing status is sent for non-reply edits.
+- Documentation:
+  - Updated `docs/telegram_comm.md` to document the corrected behavior for the sequential-nuke/edit flow.
+- Versioning:
+  - Bumped patch version to `1.1.1` in `src/version.data` (per ticket instruction: increment Z).
+
+Completed-by: automated developer agent
+Date: 2026-04-13
