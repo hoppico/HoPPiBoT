@@ -1,0 +1,15 @@
+Ticket: llmbot-0016 — Test hourglass appears and is deleted for edit-while-reply-to-document
+
+Original request:
+Add a small test to assert the hourglass status appears and is deleted for the edit-while-reply-to-document flow (complements existing deletion assertion).
+
+Changelog (2026-04-13):
+- Tests:
+  - Added `tests/test_temporary_messages.py::test_edit_reply_doc_processing_status_appears_and_deleted` which simulates editing a message that replies to a PDF document and asserts the hourglass status `"⌛ Processing the referenced document..."` is sent and that the bot attempts to delete the temporary message (sequential-nuke cleanup).
+- Documentation:
+  - Updated `docs/telegram_comm.md` to note the hourglass is removed during processing and tests verify the flow.
+- Versioning:
+  - Bumped patch version to `1.2.1` in `src/version.data`.
+
+Completed-by: automated developer agent
+Date: 2026-04-13

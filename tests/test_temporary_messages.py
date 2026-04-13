@@ -105,6 +105,38 @@ class TestTemporaryMessages(unittest.TestCase):
                 # must NOT appear among the replies made on edit-only updates.
                 self.assertNotIn('⌛ Processing the referenced document...', edited_msg.replies)
 
+    def test_edit_reply_doc_processing_status_appears_and_deleted(self):
+        """When editing a message that is a reply to a document, the
+        hourglass processing status should be sent and subsequently deleted
+        by the sequential-nuke cleanup. This ensures the UI briefly shows
+        progress then removes the helper message.
+        """
+        user_id = 8888
+        doc = SimpleNamespace(file_id='f2', file_name='doc.pdf', mime_type='application/pdf', caption='PDF')
+        replied_msg = SimpleNamespace(chat_id=user_id, message_id=1, document=doc, caption='PDF original caption', text=None)
+        edited_msg = DummyMessage(chat_id=user_id, message_id=21, text='Edited prompt', reply_to_message=replied_msg)
+
+        bot = BotStub()
+
+        with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
+            with patch('src.telegram_comm.extract_text_from_pdf', return_value=("", False)):
+                with patch('src.telegram_comm.render_pdf_pages_to_images', return_value=[]):
+                    with patch('src.llm.chat', return_value='ok'):
+                        # Ensure highest seen id is above the status msg id so
+                        # the sequential-nuke will attempt to delete it.
+                        telegram_comm.user_highest_msg_id[user_id] = edited_msg.message_id + 100
+
+                        update = SimpleNamespace(message=None, edited_message=edited_msg)
+                        context = SimpleNamespace(bot=bot)
+                        asyncio.run(telegram_comm.handle_message(update, context))
+
+                        # The hourglass processing status should have been sent
+                        self.assertIn('⌛ Processing the referenced document...', edited_msg.replies)
+
+                        # And the bot should have attempted to delete that temporary message
+                        self.assertTrue(bot.deleted)
+                        self.assertIn((user_id, edited_msg.message_id + 100), bot.deleted)
+
 
 if __name__ == '__main__':
     unittest.main()

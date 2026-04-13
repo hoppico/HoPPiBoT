@@ -62,7 +62,7 @@ Key Message Processing Flow (handle_message)
 3. Sequential Nuke (on edit):
    - If `is_edit` is True, delete messages with IDs between the edited message's `message_id + 1` and the highest seen ID for that user.
    - Trim `user_conversations[user_id]` to remove any entries whose `msg_id` is >= the edited `message_id` so conversation memory matches visible chat.
-  - The temporary status message "⌛ Processing the referenced document..." is only shown when the edited message is a reply to a message that contains a document. Simple text edits that are not replying to a document will not produce this status message.
+  - The temporary status message "⌛ Processing the referenced document..." is only shown when the edited message is a reply to a message that contains a document. Simple text edits that are not replying to a document will not produce this status message. When present, the hourglass status is removed during processing (the sequential-nuke and subsequent cleanup delete the temporary message); tests verify this flow.
 4. Image handling:
    - If `message.photo`, download the largest version (last in `message.photo` array) and store it in the user's folder. Call `enforce_folder_size_limit(user_dir)` after the download.
    - If no caption/text was provided, set `user_message = "Please describe this image in detail."` so the LLM knows to comment on it.
