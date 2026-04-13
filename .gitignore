@@ -19,6 +19,7 @@ env/
 logs/
 *.log
 chats/
+LICENSE - Copy:Zone.Identifier
 
 # Build
 build/
