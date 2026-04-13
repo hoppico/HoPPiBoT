@@ -1,0 +1,32 @@
+DONE: Harden PDF processing (sandboxed rendering + validation)
+
+Summary:
+- Improved `src/pdf_utils.py` to harden PDF handling against crafted
+  or excessively large uploads.
+- Changes:
+  - Added `_validate_pdf_file()` which checks for the `%PDF-` magic
+    header and rejects files exceeding `PDF_MAX_BYTES` (configurable
+    via env).
+  - Extraction (`extract_text_from_pdf`) and rendering
+    (`render_pdf_pages_to_images`) now run inside isolated worker
+    processes with configurable CPU/time and memory limits. Timeouts
+    are enforced to avoid long-running or blocking operations.
+  - Best-effort POSIX `resource` limits are applied in workers to
+    constrain address space and CPU time.
+
+Files changed/added:
+- src/pdf_utils.py: added validation, sandboxed worker processes,
+  resource limits and timeouts.
+- docs/telegram_comm.md: documented sandboxing and validation behavior.
+- tests/test_pdf_utils_security.py: new tests validating magic-header and
+  oversized rejection behavior.
+
+Changelog:
+2026-04-12: Implemented llmbot-0005 — PDF processing now validates file
+headers and sizes, and performs extraction/rendering in isolated worker
+processes with resource limits and timeouts. Full test suite passes.
+
+Follow-ups (optional):
+- Add a CLI/admin setting to tune `PDF_MAX_BYTES` and render timeouts at runtime.
+- Add an explicit check for /EOF markers or more advanced heuristics for
+  embedded object compression to detect zip-bomb patterns.

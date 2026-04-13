@@ -1,0 +1,24 @@
+DONE: Include tail of latest admin log in /adminlog reply
+
+Summary:
+- Updated `src/telegram_comm.py::admin_log` to include the last 5 lines
+  of the most recent admin log file (admin_log_*.txt) inline in the
+  admin reply. This gives admins quick visibility into recent errors
+  without downloading the full log.
+- Added unit test `tests/test_adminlog_tail.py` to verify the tail is
+  included and that the latest modified log file is chosen.
+- Updated `docs/telegram_comm.md` to document the new behavior.
+
+Files changed/added:
+- src/telegram_comm.py: include last-5-lines tail in `/adminlog` reply.
+- docs/telegram_comm.md: documented tail inclusion.
+- tests/test_adminlog_tail.py: new test verifying behavior.
+
+Changelog:
+2026-04-12: Implemented llmbot-0008 — `/adminlog` now includes a
+short tail (last 5 lines) of the most recent admin log file inline and
+still attaches today's log file when present. Full test suite passes.
+
+Follow-ups (optional):
+- Allow configurable tail length via environment variable (e.g., `ADMIN_LOG_TAIL_LINES`).
+- Add a command to fetch more of the log (e.g., `/adminlog 100` to get last 100 lines).

@@ -1,0 +1,4 @@
+When a user edits a message in Telegram to have a response again from bot, by mistake, the bot writes this line: 
+🏖️ Processing the referenced document...
+
+This is wrong in this situation and it should not happen. No message should be written in this case.

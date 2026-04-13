@@ -1,0 +1,1120 @@
+"""Telegram communication layer.
+
+This module contains all Telegram handler logic: admin-only commands,
+user-facing commands, message processing (images, voice notes), and the
+integration points with the LLM, transcription, and update subsystems.
+
+Keeping the Telegram-specific code here keeps the rest of the project
+focused on pure functionality and makes testing the bot easier.
+"""
+
+import os
+import datetime
+import subprocess
+import shutil
+import html
+import asyncio
+import time
+from types import SimpleNamespace
+
+from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
+from telegram.constants import ParseMode
+from telegram.error import BadRequest
+from telegram.ext import CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
+
+from . import config, llm, speech, update_manager
+from .logging_utils import log_admin_event, log_to_file, get_user_dir, get_folder_size, enforce_folder_size_limit
+from .html_utils import sanitize_for_telegram_html
+from .pdf_utils import extract_text_from_pdf, render_pdf_pages_to_images
+from .docx_utils import extract_text_from_docx, extract_images_from_docx
+
+
+# In-memory conversation tracking (kept in this module)
+# - `user_conversations[user_id]` stores recent exchanges for context
+# - `user_highest_msg_id[user_id]` tracks the last-seen message id so
+#   the bot can delete messages sent after an edited message (sequential nuke)
+user_conversations = {}
+user_highest_msg_id = {}  # Tracks the absolute highest message ID per chat
+# Per-user send throttling to avoid flooding a single chat with
+# concurrent messages. Tests and operators can tune the minimum
+# interval via the `USER_MSG_MIN_INTERVAL` env var (seconds).
+user_send_locks = {}
+user_last_send = {}
+MIN_USER_MSG_INTERVAL = float(os.environ.get('USER_MSG_MIN_INTERVAL', '0.5'))
+
+
+def _get_user_lock(user_id: int):
+    lock = user_send_locks.get(user_id)
+    if not lock:
+        lock = asyncio.Lock()
+        user_send_locks[user_id] = lock
+    return lock
+
+
+async def send_rate_limited(user_id: int, send_callable):
+    """Run `send_callable()` (an async callable) while ensuring at least
+    MIN_USER_MSG_INTERVAL seconds elapse between sends to the same user.
+
+    `send_callable` should be a zero-arg callable that returns an awaitable
+    (for example: `lambda: message.reply_text("hi")`).
+    """
+    lock = _get_user_lock(user_id)
+    async with lock:
+        now = time.monotonic()
+        last = user_last_send.get(user_id, 0)
+        wait = MIN_USER_MSG_INTERVAL - (now - last)
+        if wait > 0:
+            try:
+                await asyncio.sleep(wait)
+            except Exception:
+                # Sleep failures are non-fatal; continue to send
+                pass
+        result = await send_callable()
+        user_last_send[user_id] = time.monotonic()
+        return result
+
+
+# Admin command: show available admin operations and inline buttons
+async def admin_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    help_msg = (
+        "🛡️ <b>Admin Commands</b>\n\n"
+        "/adminlog - View hardware status and fetch daily error log\n"
+        "/users - List all active users and storage consumption\n"
+        "/getchat &lt;user_id&gt; - Download the chat log of a specific user\n"
+        "/update - Upload a ZIP archive (bot.py + src/) or reply to a .zip to hot-swap code\n"
+        "/llmmodel &lt;model_name&gt; - Update the configured LLM model and restart\n"
+        "/ollamaaccount &lt;account&gt; - Update the Ollama account used and restart\n"
+        "/restart - Restart the llmbot service on the host machine\n"
+        "/help - Display this command list"
+    )
+
+    keyboard = InlineKeyboardMarkup(
+        [
+            [InlineKeyboardButton(text="/adminlog", callback_data="adminlog"), InlineKeyboardButton(text="/users", callback_data="users")],
+            [InlineKeyboardButton(text="/restart", callback_data="restart"), InlineKeyboardButton(text="/help", callback_data="help")]
+        ]
+    )
+
+    await message.reply_text(help_msg, parse_mode=ParseMode.HTML, reply_markup=keyboard)
+
+
+# Admin command: restart the system service running the bot
+async def admin_restart(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    await message.reply_text("🔄 Restarting bot service via systemctl...", parse_mode=ParseMode.HTML)
+    log_admin_event("info", "Admin initiated a bot restart.")
+
+    try:
+        subprocess.Popen(["sudo", "systemctl", "restart", "llmbot"])
+    except Exception as e:
+        error_str = html.escape(str(e))
+        log_admin_event("error", f"Failed to restart service: {e}")
+        await message.reply_text(f"❌ <b>Restart failed:</b>\n<pre>{error_str}</pre>", parse_mode=ParseMode.HTML)
+
+
+# Admin command: update the running bot by replacing the script file
+async def admin_update(update: Update, context: ContextTypes.DEFAULT_TYPE, current_script_path: str):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    document = message.document
+    if not document and message.reply_to_message:
+        document = message.reply_to_message.document
+
+    if not document:
+        await message.reply_text(
+            "⚠️ Please attach a `.zip` archive containing `bot.py` and `src/`, or reply to an uploaded `.zip` with `/update`.",
+            parse_mode=ParseMode.MARKDOWN
+        )
+        return
+
+    # Only accept ZIP archives for updates
+    filename = getattr(document, 'file_name', '') or ''
+    if not filename.lower().endswith('.zip'):
+        await message.reply_text("❌ The uploaded file must be a ZIP archive (.zip).", parse_mode=ParseMode.HTML)
+        return
+
+    await message.reply_text("📥 Downloading update archive...", parse_mode=ParseMode.HTML)
+    log_admin_event("info", "Admin initiated a bot update via /update.")
+
+    try:
+        backup_filename = await update_manager.perform_update(document, context, current_script_path)
+
+        await message.reply_text(f"✅ Update successful!\n💾 Old script backed up as: <code>{backup_filename}</code>\n\n🔄 Calling /restart command...", parse_mode=ParseMode.HTML)
+
+        # Trigger the restart logic
+        await admin_restart(update, context)
+
+    except Exception as e:
+        error_str = html.escape(str(e))
+        log_admin_event("error", f"Failed to update bot: {e}")
+        await message.reply_text(f"❌ <b>Update failed:</b>\n<pre>{error_str}</pre>", parse_mode=ParseMode.HTML)
+
+
+# Admin command: change the configured LLM model in the .env file and restart
+async def admin_llmmodel(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    if not context.args:
+        await message.reply_text("⚠️ <b>Usage:</b> /llmmodel <model_name>", parse_mode=ParseMode.HTML)
+        return
+
+    model_name = " ".join(context.args).strip()
+
+    # Locate the .env file at the project root (one directory above src)
+    env_path = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '.env'))
+
+    try:
+        lines = []
+        if os.path.exists(env_path):
+            with open(env_path, 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+
+        key_found = False
+        new_lines = []
+        for ln in lines:
+            if ln.strip().lower().startswith('llm_model='):
+                new_lines.append(f"LLM_MODEL={model_name}")
+                key_found = True
+            else:
+                new_lines.append(ln)
+
+        if not key_found:
+            new_lines.append(f"LLM_MODEL={model_name}")
+
+        tmp_path = env_path + f".tmp_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
+        with open(tmp_path, 'w', encoding='utf-8') as tf:
+            tf.write("\n".join(new_lines) + "\n")
+
+        # Atomically replace the .env file
+        os.replace(tmp_path, env_path)
+
+        # Double-check the updated line
+        updated_line = None
+        with open(env_path, 'r', encoding='utf-8') as f:
+            for ln in f:
+                if ln.strip().lower().startswith('llm_model='):
+                    updated_line = ln.strip()
+                    break
+
+        if not updated_line:
+            raise Exception('Failed to verify updated LLM_MODEL in .env')
+
+        # Inform the admin showing only the updated line
+        await message.reply_text(f"{updated_line}", parse_mode=ParseMode.HTML)
+
+        log_admin_event('info', f'LLM_MODEL updated by admin to: {model_name}')
+
+        # Trigger restart
+        await admin_restart(update, context)
+
+    except Exception as e:
+        log_admin_event('error', f'Failed to update .env LLM_MODEL: {e}')
+        try:
+            await message.reply_text(f"❌ Failed to update LLM_MODEL:\n<pre>{html.escape(str(e))}</pre>", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+
+
+# Admin command: change the configured Ollama account in the .env file and restart
+async def admin_ollamaaccount(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    if not context.args:
+        await message.reply_text("⚠️ <b>Usage:</b> /ollamaaccount <account>", parse_mode=ParseMode.HTML)
+        return
+
+    account = " ".join(context.args).strip()
+
+    # Locate the .env file at the project root (one directory above src)
+    env_path = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '.env'))
+
+    try:
+        lines = []
+        if os.path.exists(env_path):
+            with open(env_path, 'r', encoding='utf-8') as f:
+                lines = f.read().splitlines()
+
+        key_found = False
+        new_lines = []
+        for ln in lines:
+            if ln.strip().lower().startswith('ollama_account='):
+                new_lines.append(f"OLLAMA_ACCOUNT={account}")
+                key_found = True
+            else:
+                new_lines.append(ln)
+
+        if not key_found:
+            new_lines.append(f"OLLAMA_ACCOUNT={account}")
+
+        tmp_path = env_path + f".tmp_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
+        with open(tmp_path, 'w', encoding='utf-8') as tf:
+            tf.write("\n".join(new_lines) + "\n")
+
+        # Atomically replace the .env file
+        os.replace(tmp_path, env_path)
+
+        # Double-check the updated line
+        updated_line = None
+        with open(env_path, 'r', encoding='utf-8') as f:
+            for ln in f:
+                if ln.strip().lower().startswith('ollama_account='):
+                    updated_line = ln.strip()
+                    break
+
+        if not updated_line:
+            raise Exception('Failed to verify updated OLLAMA_ACCOUNT in .env')
+
+        # Inform the admin showing only the updated line
+        await message.reply_text(f"{updated_line}", parse_mode=ParseMode.HTML)
+
+        log_admin_event('info', f'OLLAMA_ACCOUNT updated by admin to: {account}')
+
+        # Trigger restart
+        await admin_restart(update, context)
+
+    except Exception as e:
+        log_admin_event('error', f'Failed to update .env OLLAMA_ACCOUNT: {e}')
+        try:
+            await message.reply_text(f"❌ Failed to update OLLAMA_ACCOUNT:\n<pre>{html.escape(str(e))}</pre>", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+
+
+# Admin command: show system hardware status and attach today's admin log
+async def admin_log(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    total_disk, used_disk, free_disk = shutil.disk_usage("/")
+    free_disk_gb = free_disk / (1024**3)
+    total_disk_gb = total_disk / (1024**3)
+
+    mem_stats = subprocess.getoutput("free -h")
+
+    stats_msg = (
+        f"📊 <b>System Hardware Status</b>\n"
+        f"<b>Disk Free:</b> {free_disk_gb:.2f} GB / {total_disk_gb:.2f} GB\n\n"
+        f"<b>Memory (RAM):</b>\n<pre>{mem_stats}</pre>"
+    )
+    # Attempt to include a short tail (last 5 lines) of the latest admin
+    # log file in the initial reply so admins can quickly see recent errors.
+    try:
+        latest_tail = None
+        # Look for admin_log_*.txt files in the configured log dir
+        files = [f for f in os.listdir(config.BASE_LOG_DIR) if f.startswith('admin_log_') and f.endswith('.txt')]
+        if files:
+            paths = [os.path.join(config.BASE_LOG_DIR, f) for f in files]
+            latest = max(paths, key=os.path.getmtime)
+            try:
+                with open(latest, 'r', encoding='utf-8', errors='replace') as lf:
+                    lines = lf.read().splitlines()
+                    tail_lines = lines[-5:]
+                    if tail_lines:
+                        tail_text = "\n".join(tail_lines)
+                        stats_msg += f"\n\n<b>Recent admin log (tail):</b>\n<pre>{html.escape(tail_text)}</pre>"
+            except Exception:
+                # If reading fails, skip including the tail; do not fail the handler
+                pass
+    except Exception:
+        pass
+
+    await message.reply_text(stats_msg, parse_mode=ParseMode.HTML)
+
+    date_str = datetime.datetime.now().strftime("%Y-%m-%d")
+    log_file = os.path.join(config.BASE_LOG_DIR, f"admin_log_{date_str}.txt")
+
+    if os.path.exists(log_file):
+        with open(log_file, 'rb') as doc:
+            await message.reply_document(document=doc, filename=f"admin_log_{date_str}.txt")
+    else:
+        await message.reply_text("No internal errors or admin logs generated yet today! 🎉")
+
+
+# Admin command: list known user directories and storage consumption
+async def admin_users(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    try:
+        folders = [f for f in os.listdir(config.BASE_CHAT_DIR) if os.path.isdir(os.path.join(config.BASE_CHAT_DIR, f))]
+        user_count = len(folders)
+
+        folder_details = []
+        total_storage_bytes = 0
+
+        for folder in folders:
+            folder_path = os.path.join(config.BASE_CHAT_DIR, folder)
+            size_bytes = get_folder_size(folder_path)
+            total_storage_bytes += size_bytes
+            size_mb = size_bytes / (1024 * 1024)
+            folder_details.append(f"📁 {folder}: {size_mb:.2f} MB")
+
+        total_storage_mb = total_storage_bytes / (1024 * 1024)
+        folders_list = "\n".join(folder_details)
+
+        msg = (
+            f"👥 <b>Total Unique Users:</b> {user_count}\n"
+            f"💾 <b>Total Storage Used:</b> {total_storage_mb:.2f} MB\n\n"
+            f"<b>Directory Details:</b>\n<pre>{folders_list}</pre>"
+        )
+
+        await message.reply_text(msg, parse_mode=ParseMode.HTML)
+    except Exception as e:
+        log_admin_event("error", f"Failed to list users: {str(e)}")
+        await message.reply_text("Error fetching user list. Check admin logs.")
+
+
+# Admin command: retrieve a specific user's `chat_log.txt` as a document
+async def admin_getchat(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    if not context.args:
+        await message.reply_text("⚠️ <b>Usage:</b> /getchat <user_id>\nExample: /getchat 12345678", parse_mode=ParseMode.HTML)
+        return
+
+    target_user = context.args[0].replace("user_", "")
+
+    if not target_user.isdigit():
+        await message.reply_text("❌ Invalid user ID format. Must be numeric.")
+        return
+
+    chat_file = os.path.join(config.BASE_CHAT_DIR, f"user_{target_user}", "chat_log.txt")
+
+    if os.path.exists(chat_file):
+        with open(chat_file, 'rb') as doc:
+            await message.reply_document(document=doc, filename=f"user_{target_user}_chat.txt")
+    else:
+        await message.reply_text(f"❌ No chat log found for user ID: {target_user}")
+
+
+async def admin_button_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """Handle inline keyboard presses from the admin menu.
+
+    This callback verifies the user is the configured admin and then
+    delegates to the corresponding admin handler by synthesizing a
+    lightweight update object that contains the original message.
+    """
+    query = update.callback_query
+    if not query:
+        return
+
+    # Allow the TTS action to be invoked by any user. All other admin
+    # actions remain restricted to the configured admin account.
+    action = (query.data or "").lower()
+    user_id = query.from_user.id
+
+    if action != "tts" and user_id != config.ADMIN_USER_ID:
+        try:
+            await query.answer(text="Unauthorized", show_alert=True)
+        except Exception:
+            pass
+        return
+
+    try:
+        await query.answer()
+    except Exception:
+        pass
+    fake_update = SimpleNamespace(message=query.message)
+
+    # TTS action: synthesize the text of the message into an OGG audio
+    # file and send it back as a voice note. This action is available
+    # to all users. Admin-specific actions remain below.
+    if action == "tts":
+        text_to_speak = (query.message.text or query.message.caption or "").strip()
+        if not text_to_speak:
+            try:
+                await query.message.reply_text("No text available to synthesize.")
+            except Exception:
+                pass
+            return
+
+        # Detect language up-front so we can inform the admin and choose
+        # appropriate TTS settings. Use public alias if present.
+        try:
+            detected = None
+            if hasattr(speech, 'detect_language'):
+                detected = speech.detect_language(text_to_speak)
+            elif hasattr(speech, '_detect_language'):
+                detected = speech._detect_language(text_to_speak)
+        except Exception:
+            detected = None
+
+        LANG_DISPLAY = {
+            'fa': 'Persian (Farsi)',
+            'en': 'English (British)',
+            'pt': 'Portuguese (Portugal)',
+            'ar': 'Arabic'
+        }
+        lang_display = LANG_DISPLAY.get(detected, 'Unknown')
+
+        user_dir = get_user_dir(user_id)
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        tts_path = os.path.join(user_dir, f"tts_{timestamp}.ogg")
+
+        temp_msg = None
+        try:
+            # Try to use the message-reply helper where tests stub it.
+            temp_msg = await query.message.reply_text(f"🔊 Generating speech — detected language: {lang_display}...")
+        except Exception:
+            # Fall back to bot API send_message which returns a Message in
+            # a real bot runtime (useful for later deletion).
+            try:
+                temp_msg = await context.bot.send_message(chat_id=user_id, text=f"🔊 Generating speech — detected language: {lang_display}...", reply_to_message_id=query.message.message_id)
+            except Exception:
+                temp_msg = None
+
+        try:
+            loop = asyncio.get_running_loop()
+            await loop.run_in_executor(None, speech.synthesize_text_to_ogg, text_to_speak, tts_path)
+
+            # Send the generated OGG as a voice note
+            with open(tts_path, 'rb') as audio_f:
+                await context.bot.send_voice(chat_id=user_id, voice=audio_f)
+
+            # Enforce per-user storage caps so we don't fill the disk
+            enforce_folder_size_limit(user_dir)
+
+        except Exception as e:
+            # Log as a user-facing TTS failure so admins can inspect later
+            log_admin_event("error", f"Groq TTS failed for user {user_id}: {e}")
+            try:
+                await query.message.reply_text("❌ Failed to synthesize audio.")
+            except Exception:
+                pass
+        finally:
+            # Remove the temporary 'Generating...' message when possible.
+            try:
+                if temp_msg and getattr(temp_msg, 'message_id', None):
+                    await context.bot.delete_message(chat_id=user_id, message_id=temp_msg.message_id)
+            except Exception:
+                # Deletion not critical — ignore failures in tests or limited stubs
+                pass
+
+        return
+
+    if action == "adminlog":
+        await admin_log(fake_update, context)
+    elif action == "users":
+        await admin_users(fake_update, context)
+    elif action == "restart":
+        await admin_restart(fake_update, context)
+    elif action == "help":
+        await admin_help(fake_update, context)
+    else:
+        try:
+            await query.message.reply_text("Unknown admin action.")
+        except Exception:
+            pass
+
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message or update.edited_message
+    if not message:
+        return
+
+    user_id = message.chat_id
+
+    # Track the start message ID
+    user_highest_msg_id[user_id] = max(user_highest_msg_id.get(user_id, 0), message.message_id)
+    log_to_file(user_id, "system", "User started the bot.")
+
+    welcome_msg = "<b>Hello!</b> I can read images, search the web, and listen to voice messages. Send me a photo, voice note, or ask a question!"
+    sent_msg = await message.reply_text(welcome_msg, parse_mode=ParseMode.HTML)
+    user_highest_msg_id[user_id] = max(user_highest_msg_id.get(user_id, 0), sent_msg.message_id)
+
+
+async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    message = update.message or update.edited_message
+    if not message:
+        return
+
+    is_edit = bool(update.edited_message)
+    user_id = message.chat_id
+    user_msg_id = message.message_id
+    user_dir = get_user_dir(user_id)
+
+    # 1. Update the highest known message ID for this user
+    if user_id not in user_highest_msg_id:
+        user_highest_msg_id[user_id] = user_msg_id
+    else:
+        user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], user_msg_id)
+
+    if user_id not in user_conversations:
+        user_conversations[user_id] = []
+
+    # 2. THE SEQUENTIAL NUKE (Triggered on Edit)
+    if is_edit:
+        highest_id_seen = user_highest_msg_id[user_id]
+
+        try:
+            status_msg = await message.reply_text("🏖️ Processing the referenced document...", parse_mode=ParseMode.HTML)
+        except Exception:
+            status_msg = None
+
+        for mid in range(user_msg_id + 1, highest_id_seen + 1):
+            try:
+                await context.bot.delete_message(chat_id=user_id, message_id=mid)
+            except BadRequest:
+                # Message could already be deleted or not deletable; ignore
+                pass
+            except Exception as e:
+                log_admin_event("warning", f"Could not delete msg {mid} during edit nuke: {e}")
+
+        user_highest_msg_id[user_id] = user_msg_id
+
+        if user_id in user_conversations:
+            user_conversations[user_id] = [
+                m for m in user_conversations[user_id]
+                if m.get("msg_id", 0) < user_msg_id
+            ]
+
+    user_message = message.text or message.caption or ""
+    image_paths = []
+
+    # Handle Incoming Photos
+    # Download the highest-resolution photo (last in the list), save it
+    # into the user's folder and record the local path for the LLM to
+    # reference. If the user didn't include any caption/text, provide a
+    # short prompt so the assistant knows to describe the image.
+    if message.photo:
+        try:
+            # Telegram sends multiple sizes; the last one is the largest
+            photo_file = await context.bot.get_file(message.photo[-1].file_id)
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            image_filename = f"received_{timestamp}.jpg"
+            image_path = os.path.join(user_dir, image_filename)
+            await photo_file.download_to_drive(image_path)
+            image_paths.append(image_path)
+
+            # Enforce per-user storage caps so the disk doesn't grow forever
+            enforce_folder_size_limit(user_dir)
+
+            # If there was no accompanying text/caption, set a helpful prompt
+            if not user_message:
+                user_message = "Please describe this image in detail."
+        except Exception as e:
+            log_admin_event("error", f"Failed to download photo for user {user_id}: {str(e)}")
+
+    # Handle Incoming Voice Messages
+    # Provide immediate feedback, download the voice note, transcribe it
+    # via the `speech` wrapper, and then edit the status message with
+    # the transcribed text so the user sees what was recognized.
+    if message.voice:
+        status_msg = await message.reply_text("🎧 <i>Listening to your voice message...</i>", parse_mode=ParseMode.HTML)
+        user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], status_msg.message_id)
+
+        try:
+            voice_file = await context.bot.get_file(message.voice.file_id)
+            timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+            voice_path = os.path.join(user_dir, f"voice_{timestamp}.ogg")
+            await voice_file.download_to_drive(voice_path)
+
+            # Enforce storage caps after adding the new media file
+            enforce_folder_size_limit(user_dir)
+
+            # Transcribe (may raise if Groq is not configured or fails)
+            transcription_text = speech.transcribe_audio(voice_path)
+            user_message = transcription_text
+
+            # Update the temporary status message with the recognized text
+            await context.bot.edit_message_text(
+                chat_id=user_id,
+                message_id=status_msg.message_id,
+                text=f"🎤 <b>You said:</b> <i>{user_message}</i>\n\nThinking...",
+                parse_mode=ParseMode.HTML
+            )
+        except Exception as e:
+            # Log detailed error for admin diagnostics and inform the user
+            log_admin_event("error", f"Groq transcription failed for {user_id}: {str(e)}")
+            try:
+                await context.bot.edit_message_text(
+                    chat_id=user_id,
+                    message_id=status_msg.message_id,
+                    text="❌ Failed to transcribe audio.",
+                    parse_mode=ParseMode.HTML
+                )
+            except Exception:
+                pass
+    # Handle Incoming PDF documents
+    # First: If the user is replying to a message that contains a document
+    # (PDF or DOCX), treat the current message as the user's prompt and
+    # the replied-to document as the attachment to analyze. This allows a
+    # user to upload a file and then send a follow-up reply like
+    # "Summarize this"; the reply text becomes the primary prompt.
+    if message.reply_to_message and getattr(message.reply_to_message, 'document', None):
+        try:
+            doc = message.reply_to_message.document
+            filename = getattr(doc, 'file_name', '') or ''
+            mime = getattr(doc, 'mime_type', '') or ''
+            is_pdf = filename.lower().endswith('.pdf') or ('pdf' in mime.lower())
+            is_docx = filename.lower().endswith('.docx') or ('word' in mime.lower())
+
+            if is_pdf or is_docx:
+                status_msg = None
+                try:
+                    status_msg = await message.reply_text("📥 Downloading referenced document and analyzing...", parse_mode=ParseMode.HTML)
+                except Exception:
+                    status_msg = None
+
+                file_obj = await context.bot.get_file(doc.file_id)
+                timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                if is_pdf:
+                    doc_path = os.path.join(user_dir, f"replied_{timestamp}.pdf")
+                else:
+                    doc_path = os.path.join(user_dir, f"replied_{timestamp}.docx")
+
+                await file_obj.download_to_drive(doc_path)
+                enforce_folder_size_limit(user_dir)
+
+                # Prefer the user's reply text as the primary prompt
+                primary_prompt = message.text or message.caption or ""
+
+                if is_pdf:
+                    try:
+                        extracted_text, has_text = extract_text_from_pdf(doc_path)
+                    except Exception as e:
+                        log_admin_event("error", f"PDF extraction failed for user {user_id}: {e}")
+                        extracted_text, has_text = "", False
+
+                    if has_text and extracted_text.strip():
+                        header = "\n\n--- Referenced PDF (extracted text) ---\n"
+                        header += f"Original PDF caption:\n{getattr(message.reply_to_message, 'caption', '')}\n\nPDF extracted text:\n{extracted_text}"
+                        user_message = f"{primary_prompt}\n\n{header}"
+                    else:
+                        try:
+                            images = render_pdf_pages_to_images(doc_path, user_dir, zoom=2.0, image_format='png')
+                            image_paths.extend(images)
+                            header = primary_prompt or "Please analyze the attached PDF pages."
+                            header += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
+                            user_message = header
+                        except Exception as e:
+                            log_admin_event("error", f"PDF page rendering failed for user {user_id}: {e}")
+                            user_message = primary_prompt or "I received a referenced PDF but couldn't process it."
+
+                else:  # DOCX
+                    try:
+                        extracted_text, has_text = extract_text_from_docx(doc_path)
+                    except Exception as e:
+                        log_admin_event("error", f"DOCX extraction failed for user {user_id}: {e}")
+                        extracted_text, has_text = "", False
+
+                    if has_text and extracted_text.strip():
+                        header = "\n\n--- Referenced DOCX (extracted text) ---\n"
+                        header += f"Original DOCX caption:\n{getattr(message.reply_to_message, 'caption', '')}\n\nDOCX extracted text:\n{extracted_text}"
+                        user_message = f"{primary_prompt}\n\n{header}"
+                    else:
+                        try:
+                            images = extract_images_from_docx(doc_path, user_dir)
+                            if images:
+                                image_paths.extend(images)
+                                header = primary_prompt or "Please analyze the attached DOCX pages or images."
+                                header += "\n\n[Embedded images from DOCX attached below — visually inspect them.]"
+                                user_message = header
+                            else:
+                                user_message = primary_prompt or "I received a DOCX file but couldn't extract text or images."
+                        except Exception as e:
+                            log_admin_event("error", f"DOCX image extraction failed for user {user_id}: {e}")
+                            user_message = primary_prompt or "I received a referenced DOCX but couldn't process it."
+
+                try:
+                    if status_msg and getattr(status_msg, 'message_id', None):
+                        await context.bot.delete_message(chat_id=user_id, message_id=status_msg.message_id)
+                except Exception:
+                    pass
+        except Exception as e:
+            log_admin_event("error", f"Unhandled referenced-document handling error for user {user_id}: {e}")
+
+    if message.document:
+        try:
+            doc = message.document
+            filename = getattr(doc, 'file_name', '') or ''
+            mime = getattr(doc, 'mime_type', '') or ''
+            is_pdf = filename.lower().endswith('.pdf') or ('pdf' in mime.lower())
+            is_docx = filename.lower().endswith('.docx') or ('word' in mime.lower())
+            is_ogg = filename.lower().endswith('.ogg') or ('ogg' in mime.lower())
+
+            # If the document type is not one of the supported types, reply
+            # with a friendly message and do not invoke the LLM.
+            if not (is_pdf or is_docx or is_ogg):
+                try:
+                    await message.reply_text(
+                        "❌ Unknown file format. I can only process images, PDF, DOCX, and OGG audio files.",
+                        parse_mode=ParseMode.HTML,
+                    )
+                except Exception:
+                    pass
+                return
+
+            # Treat OGG documents as audio (similar to voice notes): download
+            # and transcribe before continuing so the transcription becomes
+            # the user's message content for the LLM.
+            if is_ogg:
+                status_msg = None
+                try:
+                    status_msg = await message.reply_text("🎧 Processing audio file...", parse_mode=ParseMode.HTML)
+                except Exception:
+                    status_msg = None
+
+                file_obj = await context.bot.get_file(doc.file_id)
+                timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                audio_path = os.path.join(user_dir, f"received_{timestamp}.ogg")
+                await file_obj.download_to_drive(audio_path)
+                enforce_folder_size_limit(user_dir)
+
+                try:
+                    transcription_text = speech.transcribe_audio(audio_path)
+                    user_message = transcription_text or ""
+                    try:
+                        if status_msg and getattr(status_msg, 'message_id', None):
+                            await context.bot.delete_message(chat_id=user_id, message_id=status_msg.message_id)
+                    except Exception:
+                        pass
+                except Exception as e:
+                    log_admin_event("error", f"Audio processing failed for user {user_id}: {e}")
+                    try:
+                        if status_msg and getattr(status_msg, 'message_id', None):
+                            await context.bot.edit_message_text(chat_id=user_id, message_id=status_msg.message_id, text="❌ Failed to process audio.")
+                    except Exception:
+                        pass
+                    return
+
+            if is_pdf or is_docx:
+                status_msg = None
+                try:
+                    status_msg = await message.reply_text("📥 Downloading document and analyzing...", parse_mode=ParseMode.HTML)
+                except Exception:
+                    status_msg = None
+
+                file_obj = await context.bot.get_file(doc.file_id)
+                timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+                if is_pdf:
+                    doc_path = os.path.join(user_dir, f"received_{timestamp}.pdf")
+                else:
+                    doc_path = os.path.join(user_dir, f"received_{timestamp}.docx")
+
+                await file_obj.download_to_drive(doc_path)
+                enforce_folder_size_limit(user_dir)
+
+                caption_text = message.caption or ""
+
+                if is_pdf:
+                    try:
+                        extracted_text, has_text = extract_text_from_pdf(doc_path)
+                    except Exception as e:
+                        log_admin_event("error", f"PDF extraction failed for user {user_id}: {e}")
+                        extracted_text, has_text = "", False
+
+                    if has_text and extracted_text.strip():
+                        header = "\n\n--- Attached PDF (extracted text) ---\n"
+                        header += f"User request / caption:\n{caption_text}\n\nPDF extracted text:\n{extracted_text}"
+                        user_message = header
+                    else:
+                        try:
+                            images = render_pdf_pages_to_images(doc_path, user_dir, zoom=2.0, image_format='png')
+                            image_paths.extend(images)
+                            header = caption_text or "Please analyze the attached PDF pages."
+                            header += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
+                            user_message = header
+                        except Exception as e:
+                            log_admin_event("error", f"PDF page rendering failed for user {user_id}: {e}")
+                            user_message = caption_text or "I received a PDF but couldn't process it."
+
+                else:  # DOCX
+                    try:
+                        extracted_text, has_text = extract_text_from_docx(doc_path)
+                    except Exception as e:
+                        log_admin_event("error", f"DOCX extraction failed for user {user_id}: {e}")
+                        extracted_text, has_text = "", False
+
+                    if has_text and extracted_text.strip():
+                        header = "\n\n--- Attached DOCX (extracted text) ---\n"
+                        header += f"User request / caption:\n{caption_text}\n\nDOCX extracted text:\n{extracted_text}"
+                        user_message = header
+                    else:
+                        try:
+                            images = extract_images_from_docx(doc_path, user_dir)
+                            if images:
+                                image_paths.extend(images)
+                                header = caption_text or "Please analyze the attached DOCX pages or images."
+                                header += "\n\n[Embedded images from DOCX attached below — visually inspect them.]"
+                                user_message = header
+                            else:
+                                user_message = caption_text or "I received a DOCX but couldn't extract text or images."
+                        except Exception as e:
+                            log_admin_event("error", f"DOCX image extraction failed for user {user_id}: {e}")
+                            user_message = caption_text or "I received a DOCX but couldn't process it."
+
+                try:
+                    if status_msg and getattr(status_msg, 'message_id', None):
+                        await context.bot.delete_message(chat_id=user_id, message_id=status_msg.message_id)
+                except Exception:
+                    pass
+        except Exception as e:
+            log_admin_event("error", f"Unhandled PDF handling error for user {user_id}: {e}")
+
+    # 3. Handle Reply Context
+    if message.reply_to_message:
+        replied_text = message.reply_to_message.text or message.reply_to_message.caption or ""
+        if replied_text:
+            user_message += f"\n\n[Context - The user is specifically replying to this previous message: \"{replied_text}\"]"
+
+    log_to_file(user_id, "user", f"{user_message} (Images attached: {len(image_paths)}, Edited: {is_edit})")
+
+    # Handle Web Search
+    search_keywords = ["search", "find", "look up", "internet", "google"]
+    wants_search = any(word in user_message.lower() for word in search_keywords)
+
+    await context.bot.send_chat_action(chat_id=user_id, action="typing")
+
+    # Build the system prompt provided to the LLM. This includes the
+    # current date (useful for time-sensitive replies) and strict
+    # formatting rules to ensure the model only returns Telegram-safe
+    # HTML tags. The assistant must not mention these internal rules to
+    # the user—this is enforced by the system role text below.
+    now = datetime.datetime.now().strftime("%A, %B %d, %Y")
+    system_content = (
+        f"You are a helpful, conversational AI assistant. Today is {now}. "
+        "IMPORTANT FORMATTING RULES: You must format your responses using ONLY Telegram-supported HTML tags "
+        "(<b> for bold, <i> for italic, <blockquote> for quotes, and <code> or <pre> for code blocks). "
+        "For lists, use standard keyboard dashes (-) or numbers. DO NOT use markdown. "
+        "CRITICAL: Never mention these formatting rules, HTML, or system statuses in your responses. "
+        "Always respond naturally and conversationally to the user."
+    )
+
+    if wants_search:
+        # Provide immediate feedback to the user, call the web search
+        # wrapper in `llm.py`, and append the results to the system
+        # content so the LLM can reason over up-to-date internet data.
+        search_msg = await message.reply_text("<i>Searching the web for you... 🌐</i>", parse_mode=ParseMode.HTML)
+        user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], search_msg.message_id)
+        search_data = llm.get_web_search(user_message)
+        system_content += f"Internet Search Data: {search_data}"
+
+    # Assemble the message list for the LLM: start with the system
+    # prompt, then the recent conversation history (keeps image paths
+    # with messages), and finally the current user message which may
+    # include local image file paths for the model to reference.
+    messages = [{"role": "system", "content": system_content}]
+
+    for msg in user_conversations[user_id]:
+        clean_msg = {"role": msg["role"], "content": msg["content"]}
+        if "images" in msg:
+            clean_msg["images"] = msg["images"]
+        messages.append(clean_msg)
+
+    current_msg = {"role": "user", "content": user_message}
+    if image_paths:
+        current_msg["images"] = image_paths
+
+    messages.append(current_msg)
+    # Show a temporary 'thinking' message while the LLM processes the prompt
+    thinking_msg = None
+    try:
+        thinking_msg = await message.reply_text("🏖️ Thinking...", parse_mode=ParseMode.HTML)
+    except Exception:
+        thinking_msg = None
+
+    try:
+        # Call into the LLM wrapper. The wrapper is responsible for any
+        # runtime errors and should raise exceptions on failure so we can
+        # log them and notify the user. We persist the assistant reply to
+        # disk and to the in-memory conversation buffer for future turns.
+        response_text = llm.chat(messages)
+        log_to_file(user_id, "assistant", response_text)
+
+        sent_msg = None
+        try:
+            # Prepare TTS button for all users (previously admin-only)
+            reply_markup = InlineKeyboardMarkup(
+                [[InlineKeyboardButton(text="🔊 Speak", callback_data="tts")]]
+            )
+
+            # If using local engine, sanitize the model output to avoid
+            # Telegram HTML parse errors caused by unbalanced/unsupported tags.
+            send_text = response_text
+            try:
+                if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
+                    send_text = sanitize_for_telegram_html(response_text)
+            except Exception as e:
+                log_admin_event('warning', f'HTML sanitizer failed: {e}')
+
+            # Try to send HTML-formatted response; fall back to plain
+            # text if the parse fails (BadRequest typically indicates
+            # invalid or unsupported HTML tags in the response).
+            sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(send_text, parse_mode=ParseMode.HTML, reply_markup=reply_markup))
+        except BadRequest as e:
+            log_admin_event("warning", f"HTML Parse Error for user {user_id}: {e}. Falling back to raw text.")
+            # Preserve the same reply_markup when falling back to raw text
+            reply_markup = InlineKeyboardMarkup(
+                [[InlineKeyboardButton(text="🔊 Speak", callback_data="tts")]]
+            )
+            sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(response_text, reply_markup=reply_markup))
+
+        if sent_msg:
+            user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], sent_msg.message_id)
+
+        # Save the user -> assistant exchange into the in-memory buffer
+        user_entry = {"role": "user", "content": user_message, "msg_id": user_msg_id}
+        if image_paths:
+            user_entry["images"] = image_paths
+
+        user_conversations[user_id].append(user_entry)
+
+        if sent_msg:
+            user_conversations[user_id].append({"role": "assistant", "content": response_text, "msg_id": sent_msg.message_id})
+
+        # Cap in-memory conversation length to the last 10 entries to
+        # limit prompt size and memory usage.
+        if len(user_conversations[user_id]) > 10:
+            user_conversations[user_id] = user_conversations[user_id][-10:]
+
+    except Exception as e:
+        # Any LLM runtime or inference connectivity issues are logged
+        # for the admin and reported to the user with a polite message.
+        log_admin_event("error", f"Ollama connection/inference error: {str(e)}")
+        err_msg = await send_rate_limited(user_id, lambda: message.reply_text("Something went wrong with my local connection. 😥"))
+        user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], err_msg.message_id)
+    finally:
+        # Remove the temporary 'Thinking' message when the response is ready
+        try:
+            if thinking_msg and getattr(thinking_msg, 'message_id', None):
+                await context.bot.delete_message(chat_id=user_id, message_id=thinking_msg.message_id)
+        except Exception:
+            pass
+
+
+def make_update_handler(current_script_path: str):
+    async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        await admin_update(update, context, current_script_path)
+    return handler
+
+
+def register_handlers(app, current_script_path: str):
+    app.add_handler(CommandHandler("start", start))
+
+    # Admin Commands
+    app.add_handler(CommandHandler("help", admin_help))
+    app.add_handler(CommandHandler("restart", admin_restart))
+    app.add_handler(CommandHandler("update", make_update_handler(current_script_path)))
+    app.add_handler(CommandHandler("adminlog", admin_log))
+    app.add_handler(CommandHandler("users", admin_users))
+    app.add_handler(CommandHandler("getchat", admin_getchat))
+    app.add_handler(CommandHandler("llmmodel", admin_llmmodel))
+    app.add_handler(CommandHandler("ollamaaccount", admin_ollamaaccount))
+    # Handle inline admin buttons
+    app.add_handler(CallbackQueryHandler(admin_button_callback))
+
+    # Allow admins to upload a ZIP and set the caption to "/update" to
+    # trigger the update process in a single message. This complements the
+    # existing behavior where admins can send `/update` as a reply to a
+    # previously uploaded ZIP. We register a lightweight handler that
+    # intercepts document messages and calls `admin_update` when the
+    # document caption begins with `/update`.
+    async def _caption_update_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        msg = update.message
+        if not msg:
+            return
+        try:
+            cap = getattr(msg, 'caption', '') or ''
+            if cap.strip().split()[0] == '/update' and getattr(msg, 'document', None):
+                await admin_update(update, context, current_script_path)
+        except Exception:
+            # Swallow exceptions here to avoid crashing the handler loop;
+            # admin_update will log any errors as needed.
+            pass
+
+    app.add_handler(MessageHandler(filters.Document.ALL & (~filters.COMMAND), _caption_update_handler))
+
+    # MessageHandler watches for regular messages and edits. It accepts
+    # text, photos, voice notes, and Python file documents (used for
+    # `/update` when the admin uploads a .py file). Commands are
+    # excluded so dedicated CommandHandlers handle them instead.
+    app.add_handler(MessageHandler(
+        (filters.UpdateType.MESSAGE | filters.UpdateType.EDITED_MESSAGE) &
+        (filters.TEXT | filters.PHOTO | filters.VOICE | filters.Document.ALL) &
+        (~filters.COMMAND),
+        handle_message
+    ))
+
+    log_admin_event("info", "Bot successfully started and is listening for messages, edits, images, documents, and voice notes.")

@@ -1,0 +1,38 @@
+DONE: Make update_manager extract into temp dir and install atomically
+
+Summary:
+- Implemented safer update flow in `src/update_manager.py`:
+  - Downloaded ZIP is now extracted into a temporary directory (not
+    directly into the project tree) after validating member names and
+    archive integrity (`zip.testzip()`).
+  - A timestamped backup ZIP of the current tree (bot.py, `src/`,
+    `documentation/`, and `tests/`) is created before attempting to
+    install the new files.
+  - Files are moved from the temporary extraction directory into place
+    (using `shutil.move`) while recording what was changed.
+  - If installation fails mid-way the code attempts a rollback by
+    removing newly-added files and restoring replaced files from the
+    backup archive.
+  - Temporary extraction artifacts and the uploaded temp zip are
+    cleaned up on both success and failure paths.
+
+Files changed:
+- src/update_manager.py: extract to temp dir, validate archive integrity,
+  perform install with rollback.
+- docs/update_manager.md: documented the safer extraction/install flow.
+
+Changelog:
+2026-04-12: Implemented llmbot-0004 — safer update extraction and
+atomic-ish install with rollback. Verified full test suite (34/34).
+
+Follow-ups / Notes:
+- Current rollback restores replaced files and removes newly-added
+  files, but it does not delete unmatched old files that were intentionally
+  removed by the new archive; consider whether deletions should be
+  treated as part of the update semantics and recorded for rollback.
+- For stronger guarantees consider performing an atomic swap of a
+  versioned directory (e.g., write new tree to `releases/<timestamp>`
+  and atomically update a symlink used by the runtime), though restarting
+  the running process may be required to pick up the new layout.
+- Consider adding a CLI-mode dry-run or checksum/signature verification
+  for production deployments.

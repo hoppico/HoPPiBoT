@@ -1,0 +1,32 @@
+DONE: Trigger update when admin uploads ZIP with caption '/update'
+
+Summary:
+- Added a caption-based update trigger so admins can upload a ZIP and set
+  the message caption to `/update` to run the update flow in a single
+  message. This complements the existing behavior where admins send
+  `/update` as a reply to an uploaded ZIP.
+
+Changes made:
+- `src/telegram_comm.py`: added a lightweight `_caption_update_handler`
+  registered in `register_handlers()` which detects document messages
+  whose caption begins with `/update` and invokes `admin_update(...)`.
+  The handler is placed before the general message handler so uploads
+  intended as updates are intercepted.
+- `tests/test_admin_update_caption.py`: new unit test that patches
+  `update_manager.perform_update` and `subprocess.Popen` to verify that a
+  document message with caption `/update` triggers the update flow and
+  sends the success reply back to the admin.
+- `docs/telegram_comm.md`: documented the new caption-based update
+  behavior so operators know they can upload a ZIP and set its caption
+  to `/update` to trigger updates.
+
+Changelog:
+2026-04-12: Implemented llmbot-0003 — admins may now upload `.zip` files
+with the caption `/update` to trigger the update process. Added tests
+and documentation. Verified full test suite (34/34) passes.
+
+Follow-ups:
+- Consider adding stricter caption parsing (support `/update@BotName`) or
+  allowing additional flags in the caption (e.g., `--no-restart`). If
+  desired, open a new ticket in `dev/todo/` describing the expected
+  caption syntax and behavior.

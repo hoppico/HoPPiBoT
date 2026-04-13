@@ -1,0 +1,92 @@
+import unittest
+import asyncio
+import tempfile
+import os
+import shutil
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import tests  # ensure test stubs are installed
+from src import telegram_comm
+
+
+class DummyMessage:
+    def __init__(self, chat_id, message_id, text=None, caption=None, document=None, reply_to_message=None):
+        self.chat_id = chat_id
+        self.message_id = message_id
+        self.text = text
+        self.caption = caption
+        self.document = document
+        self.reply_to_message = reply_to_message
+        self.photo = None
+        self.voice = None
+        self.replies = []
+
+    async def reply_text(self, text, parse_mode=None, reply_markup=None):
+        self.replies.append(text)
+        return SimpleNamespace(message_id=self.message_id + 100)
+
+
+class BotStub:
+    def __init__(self):
+        self.deleted = []
+        self.chat_actions = []
+
+    async def delete_message(self, chat_id, message_id):
+        self.deleted.append((chat_id, message_id))
+        return True
+
+    async def send_chat_action(self, chat_id, action):
+        self.chat_actions.append((chat_id, action))
+        return True
+
+
+class TestTemporaryMessages(unittest.TestCase):
+    def setUp(self):
+        self.tmpdir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        try:
+            shutil.rmtree(self.tmpdir)
+        except Exception:
+            pass
+
+    def run_handle(self, message, bot):
+        update = SimpleNamespace(message=message, edited_message=None)
+        context = SimpleNamespace(bot=bot)
+        return asyncio.run(telegram_comm.handle_message(update, context))
+
+    def test_thinking_message_deleted_for_regular_message(self):
+        user_id = 5555
+        message = DummyMessage(chat_id=user_id, message_id=10, text='Hello')
+        bot = BotStub()
+
+        with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
+            with patch('src.llm.chat', return_value='ok') as mock_chat:
+                self.run_handle(message, bot)
+
+                # The temporary thinking message should have been deleted
+                self.assertTrue(bot.deleted)
+                self.assertIn((user_id, message.message_id + 100), bot.deleted)
+
+    def test_processing_document_status_deleted_for_replied_doc(self):
+        user_id = 6666
+        doc = SimpleNamespace(file_id='f1', file_name='doc.pdf', mime_type='application/pdf', caption='PDF')
+        replied_msg = SimpleNamespace(chat_id=user_id, message_id=1, document=doc, caption='PDF original caption', text=None)
+        message = DummyMessage(chat_id=user_id, message_id=11, text='Please summarize', reply_to_message=replied_msg)
+
+        bot = BotStub()
+
+        with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
+            with patch('src.telegram_comm.extract_text_from_pdf', return_value=("", False)):
+                with patch('src.telegram_comm.render_pdf_pages_to_images', return_value=[]) as mock_render:
+                    with patch('src.llm.chat', return_value='ok'):
+                        self.run_handle(message, bot)
+
+                        # The document-processing status message should have been deleted
+                        self.assertTrue(bot.deleted)
+                        self.assertIn((user_id, message.message_id + 100), bot.deleted)
+
+
+if __name__ == '__main__':
+    unittest.main()

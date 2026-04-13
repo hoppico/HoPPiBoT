@@ -1,0 +1,18 @@
+DONE: Add bot map documentation (docs/bot_map.md)
+
+Summary:
+- Created `docs/bot_map.md` which maps `src/` modules to responsibilities
+  and visualizes the main algorithm flow with a Mermaid diagram.
+- The document outlines where to change behavior for file handling,
+  transcription, TTS, storage limits, and update logic.
+
+Files added:
+- docs/bot_map.md
+
+Changelog:
+2026-04-12: Implemented llmbot-0002 — added bot map documentation. No
+code changes were required. Verified full test suite (33/33) passes.
+
+Follow-ups:
+- If maintainers want an SVG/PDF export of the Mermaid diagram, add a
+  CI job to render diagrams and commit the output to `documentation/`.

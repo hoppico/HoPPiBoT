@@ -1,0 +1,32 @@
+Ticket: llmbot-0006 — Per-user message concurrency/throttle
+
+Original request:
+concurrency (two messages for same user), at the same time: at least put a half of a second after the LLM response to send user concurrent messages. This avoids to have flood of messages by users.
+
+Changelog (2026-04-13):
+- Implemented per-user send throttling in `src/telegram_comm.py`:
+  - Added `send_rate_limited(user_id, send_callable)` helper which serializes sends
+    to a given chat and enforces a minimum interval between sends.
+  - Introduced `MIN_USER_MSG_INTERVAL` (env var `USER_MSG_MIN_INTERVAL`, default `0.5` seconds).
+  - The LLM response send path now uses `send_rate_limited(...)` so assistant replies
+    are spaced and avoid message floods / race conditions when multiple senders act
+    on the same user concurrently.
+- Minor test fix required due to a test-local import shadowing bug:
+  - Fixed `tests/test_speech_tts.py` to avoid shadowing the module-level `tempfile` name.
+- Documentation updates:
+  - Updated `docs/telegram_comm.md` to document the per-user send throttle and the
+    `USER_MSG_MIN_INTERVAL` environment variable.
+  - Updated `docs/bot_map.md` to mention the throttling behavior in the module map.
+- Tests & verification:
+  - Ran full test suite locally: `pytest` -> `39 passed, 0 failed`.
+
+Notes / Follow-ups:
+- The current implementation serializes sends only when callers use `send_rate_limited`.
+  We intentionally applied it to the LLM reply path and the primary error path so the
+  assistant's outgoing messages are paced. If you want *all* outgoing messages (including
+  TTS, file sends, and status messages) to be strictly coordinated via the same throttle,
+  we can extend `send_rate_limited` usage to additional send sites (e.g., `context.bot.send_voice`,
+  `context.bot.send_document`, and status `reply_text` calls).
+
+Completed-by: automated developer agent
+Date: 2026-04-13

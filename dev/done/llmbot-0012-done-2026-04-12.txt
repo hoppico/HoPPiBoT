@@ -1,0 +1,25 @@
+DONE: Add admin /ollamaaccount command to update .env and restart
+
+Summary:
+- Implemented `admin_ollamaaccount` in `src/telegram_comm.py` which handles the
+  admin-only command `/ollamaaccount <account>`.
+- Behavior:
+  - Locates the project's `.env` file (one directory above `src/`).
+  - Atomically updates or appends the `OLLAMA_ACCOUNT=` line to `OLLAMA_ACCOUNT=<account>`.
+  - Verifies the change was written to disk and replies to the admin showing only the updated line.
+  - Triggers the existing `/restart` flow to apply the change.
+- Added unit test `tests/test_ollamaaccount.py` to verify `.env` is updated, the admin is informed, and restart is attempted (subprocess patched in test).
+- Updated `docs/telegram_comm.md` and `docs/bot_map.md` to document the new command.
+
+Files changed/added:
+- src/telegram_comm.py: added `admin_ollamaaccount`, updated admin help text, registered the handler.
+- docs/telegram_comm.md: documented `/ollamaaccount` behavior.
+- docs/bot_map.md: documented new admin handlers.
+- tests/test_ollamaaccount.py: new test verifying atomic update and restart invocation.
+
+Changelog:
+2026-04-12: Implemented llmbot-0012 — `/ollamaaccount` updates `.env`'s `OLLAMA_ACCOUNT` line, replies with the updated line, and restarts the service. Full test suite passes.
+
+Follow-ups (optional):
+- Add a `--no-restart` flag to update `.env` without restarting for staged rollouts.
+- Add validation of account name format (e.g., disallow spaces/newlines) before writing.

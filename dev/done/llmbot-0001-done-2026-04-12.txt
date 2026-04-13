@@ -1,0 +1,34 @@
+DONE: Implement unknown-file early-reject and OGG handling
+
+Summary:
+- Added early-reject behavior in `src/telegram_comm.py` so that when a user
+  uploads an unsupported document type (anything other than images, PDF,
+  DOCX, or OGG audio), the bot replies with a clear message and does not call
+  the LLM. This prevents unnecessary model invocations for arbitrary binary
+  attachments.
+- Implemented handling for `.ogg` document uploads by downloading and
+  transcribing them (using the existing `speech.transcribe_audio`) so they
+  behave similarly to voice notes.
+- Added unit test `tests/test_unknown_file_handling.py` to verify the bot
+  rejects unknown files and does not call `llm.chat`.
+- Updated `docs/telegram_comm.md` with a short section describing the new
+  unsupported-file behavior.
+
+Files changed:
+- src/telegram_comm.py: added unknown-file check, OGG processing, and
+  early-return behavior when document is unsupported.
+- tests/test_unknown_file_handling.py: new unit test ensuring behavior.
+- docs/telegram_comm.md: documentation update.
+
+Changelog:
+2026-04-12: Implemented llmbot-0001 — reject unknown document types and
+handle OGG uploads; added test and docs.
+
+Notes / Follow-ups:
+- Consider adding support for other audio formats (MP3) or archive previews
+  if users commonly share those. If so, create a follow-up ticket in
+  `dev/todo/` describing supported formats and expected behavior.
+- Ensure deployment environments have the necessary transcription
+  dependencies (Groq client or configured `speech` backend) so uploaded OGG
+  files are processed successfully. If not configured, the bot will reply
+  with a processing failure message.
