@@ -1,0 +1,16 @@
+Ticket: llmbot-0014 — Append old version to update backup filename
+
+Original request:
+During the update process, when you create a zip file from the old version, in the name of the zip file, also append the old version of the bot, which is written in src/version.data
+
+Changelog (2026-04-13):
+- `src/update_manager.py`: When creating the timestamped backup zip the code now attempts to read `src/version.data` and append the version string to the backup filename (e.g. `2026-04-13-12-00-00-bot_backup_1.1.3.zip`). If `version.data` is not present or cannot be parsed the code falls back to the previous name format.
+- Tests:
+  - `tests/test_update_manager_zip.py` updated to write a temporary `src/version.data` and assert that the returned backup filename contains the expected version string.
+- Docs:
+  - `docs/update_manager.md` updated to document the new backup filename format.
+- Versioning:
+  - Bumped minor version to `1.2.0` in `src/version.data` per ticket instruction (increment Y).
+
+Completed-by: automated developer agent
+Date: 2026-04-13

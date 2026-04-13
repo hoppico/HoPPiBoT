@@ -94,6 +94,13 @@ class TestUpdateManagerZip(unittest.TestCase):
                 zf.writestr('tests/new_test.py', 'print("new test")')
             zip_bytes = bio.getvalue()
 
+            # Create a src/version.data so the update manager can include
+            # the current version in the backup filename. Use a distinctive
+            # version so the test can assert the version is present.
+            version_file = os.path.join(srcdir, 'version.data')
+            with open(version_file, 'w', encoding='utf-8') as vf:
+                vf.write('{"version": "1.1.3", "date": "2026-04-13"}')
+
             # Prepare Dummy bot/context and document with .zip filename
             dummy_bot = DummyBot(zip_bytes)
             context = DummyContext(dummy_bot)
@@ -104,6 +111,9 @@ class TestUpdateManagerZip(unittest.TestCase):
             os.makedirs(logging_utils.BASE_LOG_DIR, exist_ok=True)
 
             backup_filename = asyncio.run(update_manager.perform_update(document, context, current_script))
+
+            # Ensure the returned backup filename includes the version we wrote
+            self.assertIn('1.1.3', backup_filename)
 
             # Backup should be inside Older_versions
             backup_path = os.path.join(tmpdir, 'Older_versions', backup_filename)

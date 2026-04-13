@@ -12,6 +12,7 @@ import shutil
 import html
 import zipfile
 import tempfile
+import json
 from .logging_utils import log_admin_event
 
 
@@ -69,7 +70,32 @@ async def perform_update(document, context, current_script_path: str) -> str:
         older_dir = os.path.join(script_dir, "Older_versions")
         os.makedirs(older_dir, exist_ok=True)
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d-%H-%M-%S")
-        backup_filename = f"{timestamp}-bot_backup.zip"
+
+        # Attempt to read the current version from src/version.data so we
+        # can include it in the backup filename. This makes it easier for
+        # operators to identify which release the backup corresponds to.
+        version_str = None
+        try:
+            version_path = os.path.join(script_dir, 'src', 'version.data')
+            if os.path.exists(version_path):
+                with open(version_path, 'r', encoding='utf-8') as vf:
+                    raw = vf.read().strip()
+                    try:
+                        obj = json.loads(raw)
+                        version_str = obj.get('version') or obj.get('ver')
+                    except Exception:
+                        parts = raw.split()
+                        if parts:
+                            version_str = parts[0]
+        except Exception:
+            version_str = None
+
+        if version_str:
+            # Sanitize the version string to avoid problematic characters
+            safe_version = ''.join([c for c in str(version_str) if c.isalnum() or c in '._-'])
+            backup_filename = f"{timestamp}-bot_backup_{safe_version}.zip"
+        else:
+            backup_filename = f"{timestamp}-bot_backup.zip"
         backup_filepath = os.path.join(older_dir, backup_filename)
 
         with zipfile.ZipFile(backup_filepath, 'w', zipfile.ZIP_DEFLATED) as zf:

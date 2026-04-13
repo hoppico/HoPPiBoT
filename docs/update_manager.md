@@ -7,7 +7,7 @@ Public Functions
 - `perform_update(document, context, current_script_path: str) -> str` (async):
   - Downloads the uploaded `.zip` file to a temporary path.
   - Validates that the uploaded archive contains a top-level `bot.py` and a `src/` directory; raises `RuntimeError` otherwise.
-  - Creates an `Older_versions/` directory next to `current_script_path` and writes a timestamped backup zip (`YYYY-MM-DD-HH-MM-SS-bot_backup.zip`) that contains the current `bot.py`, the entire `src/` tree, and, when present, the `documentation/` and `tests/` directories. Backing up docs and tests preserves maintenance artifacts and CI configuration.
+  - Creates an `Older_versions/` directory next to `current_script_path` and writes a timestamped backup zip (now named `YYYY-MM-DD-HH-MM-SS-bot_backup_<version>.zip` when `src/version.data` is present) that contains the current `bot.py`, the entire `src/` tree, and, when present, the `documentation/` and `tests/` directories. Backing up docs and tests preserves maintenance artifacts and CI configuration.
   - Validates extracted paths (ZipSlip protection) and archive integrity, then extracts the uploaded archive into a temporary directory. After sanity checks the new files are moved into place and the update is performed. This reduces the chance of partially-applied updates.
   - Cleans up temporary files and returns the backup filename on success.
 
