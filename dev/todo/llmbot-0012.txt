@@ -1,2 +1,0 @@
-In the waiting responses to the user, whenever the bot uses this emoji:🏖️, replace it with:⌛ 
-versioning (x.y.z): increament the z part.

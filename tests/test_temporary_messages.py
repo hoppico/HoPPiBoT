@@ -103,7 +103,7 @@ class TestTemporaryMessages(unittest.TestCase):
 
                 # The specific 'Processing the referenced document...' string
                 # must NOT appear among the replies made on edit-only updates.
-                self.assertNotIn('🏖️ Processing the referenced document...', edited_msg.replies)
+                self.assertNotIn('⌛ Processing the referenced document...', edited_msg.replies)
 
 
 if __name__ == '__main__':

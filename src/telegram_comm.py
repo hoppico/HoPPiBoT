@@ -732,8 +732,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
         # silent (no extra status message).
         status_msg = None
         try:
-            if getattr(message, 'reply_to_message', None) and getattr(message.reply_to_message, 'document', None):
-                status_msg = await message.reply_text("🏖️ Processing the referenced document...", parse_mode=ParseMode.HTML)
+                if getattr(message, 'reply_to_message', None) and getattr(message.reply_to_message, 'document', None):
+                    status_msg = await message.reply_text("⌛ Processing the referenced document...", parse_mode=ParseMode.HTML)
         except Exception:
             status_msg = None
 
@@ -1096,7 +1096,7 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     # Show a temporary 'thinking' message while the LLM processes the prompt
     thinking_msg = None
     try:
-        thinking_msg = await message.reply_text("🏖️ Thinking...", parse_mode=ParseMode.HTML)
+        thinking_msg = await message.reply_text("⌛ Thinking...", parse_mode=ParseMode.HTML)
     except Exception:
         thinking_msg = None
 

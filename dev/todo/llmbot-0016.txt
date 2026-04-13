@@ -1,0 +1,2 @@
+Add a small test to assert the hourglass status appears and is deleted for the edit-while-reply-to-document flow (complements existing deletion assertion).
+versioning (x.y.z): increment z section

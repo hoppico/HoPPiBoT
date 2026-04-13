@@ -1,0 +1,18 @@
+Ticket: llmbot-0017 — Replace waiting emoji 🏖️ with hourglass ⌛
+
+Original request:
+In the waiting responses to the user, whenever the bot uses this emoji:🏖️, replace it with:⌛
+
+Changelog (2026-04-13):
+- Replaced beach-umbrella waiting emoji with hourglass in user-facing status messages:
+  - `src/telegram_comm.py`: changed "🏖️ Processing the referenced document..." -> "⌛ Processing the referenced document..." (only shown when replying to a document).
+  - `src/telegram_comm.py`: changed "🏖️ Thinking..." -> "⌛ Thinking..." (temporary LLM processing indicator).
+- Tests:
+  - Updated `tests/test_temporary_messages.py` to assert the new hourglass string is not present for non-reply edits.
+- Documentation:
+  - Updated `docs/telegram_comm.md` to document the new hourglass status indicator.
+- Versioning:
+  - Bumped patch version to `1.1.2` in `src/version.data`.
+
+Completed-by: automated developer agent
+Date: 2026-04-13
