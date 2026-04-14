@@ -1,0 +1,21 @@
+llmbot-0019 - Archive chat_log when >500KB
+
+Small description:
+Archive per-user `chat_log.txt` files into `archive.zip` when they grow
+larger than 500KB. The rotated filename appends a timestamp and the entry is
+stored inside `archive.zip` in the user's directory.
+
+Original ticket content:
+We are saving the user's conversations in the chat directory, in their specific user directory in a file called chat_log.txt. If the file size get larger than 500KB, append the date at the end of its name, and zip it in a zip file called archive.zip in the user's directory. 
+if the zip file archive.zip exists, add the new zip file to it.
+Add proper unit tests.
+Update the entire documentations about this feature
+run all unit tests and make sure they and make sure they are all passed.
+
+Changelog:
+- Implemented chat log rotation and archiving in `src/logging_utils.py`.
+  - New helper `_archive_chat_log_if_needed` performs rename + zip add.
+  - Uses `archive.zip` in the per-user folder and removes the dated temp file.
+- Added unit test `tests/test_logging_archive.py` to verify rotation behavior.
+- Updated documentation `docs/logging_utils.md` to describe the rotation/archiving.
+- Bumped minor version in `src/version.data` to `1.4.0` and updated the date to 2026-04-14.

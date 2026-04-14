@@ -1,0 +1,6 @@
+To process pdfs, we have defined a specific time limits in seconds. Also for rendering pdf, we have specific time limits. Increase those limits to at least 60 seconds for both.
+Update unit tests.
+Update all the related documentations, everywhere needed.
+Run all the unit tests and make sure they are all passed. If not, find the issue and correct it.
+
+versioning (x.y.z): increment z section

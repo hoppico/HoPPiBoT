@@ -11,6 +11,7 @@ from typing import Optional
 from .config import BASE_CHAT_DIR, BASE_LOG_DIR
 import traceback
 import inspect
+import zipfile
 
 
 def log_admin_event(level: str, message: str) -> None:
@@ -95,9 +96,82 @@ def log_to_file(user_id: int, role: str, content: str) -> None:
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     file_path = os.path.join(user_dir, "chat_log.txt")
 
+    # Rotate and archive the existing chat log if it has grown too large
+    try:
+        _archive_chat_log_if_needed(user_dir, file_path)
+    except Exception:
+        # Best-effort: do not prevent logging if rotation fails
+        log_admin_event("error", f"Failed to archive chat log for user {user_id}")
+
     with open(file_path, "a", encoding="utf-8") as f:
         f.write(f"[{timestamp}] {role.upper()}: {content}\n")
         f.write("-" * 20 + "\n")
+
+
+def _archive_chat_log_if_needed(user_dir: str, file_path: str, threshold: int = 500 * 1024) -> None:
+    """If `file_path` exceeds `threshold` bytes, rotate and add it to archive.zip.
+
+    The rotated filename appends a UTC timestamp (YYYYMMDD_HHMMSS) before the
+    extension (e.g. `chat_log-20260414_153001.txt`). The rotated file is added
+    to `archive.zip` in the same `user_dir`. The dated temporary file is removed
+    after successful inclusion in the zip and an empty `chat_log.txt` is
+    recreated so subsequent writes continue into a fresh file.
+    """
+    if not os.path.exists(file_path):
+        return
+
+    try:
+        size = os.path.getsize(file_path)
+    except Exception:
+        return
+
+    if size <= threshold:
+        return
+
+    # Build dated filename and move the current chat log
+    timestamp = datetime.datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    base_name = os.path.basename(file_path)
+    name_no_ext, ext = os.path.splitext(base_name)
+    dated_name = f"{name_no_ext}-{timestamp}{ext}"
+    dated_path = os.path.join(user_dir, dated_name)
+
+    try:
+        os.rename(file_path, dated_path)
+    except Exception as e:
+        log_admin_event("error", f"Failed to rotate chat log {file_path}: {e}")
+        return
+
+    archive_path = os.path.join(user_dir, "archive.zip")
+    # Add the dated file into archive.zip (create or append)
+    try:
+        try:
+            with zipfile.ZipFile(archive_path, mode="a", compression=zipfile.ZIP_DEFLATED) as zf:
+                zf.write(dated_path, arcname=dated_name)
+        except RuntimeError:
+            # Fall back to storing if deflate is unavailable
+            with zipfile.ZipFile(archive_path, mode="a", compression=zipfile.ZIP_STORED) as zf:
+                zf.write(dated_path, arcname=dated_name)
+    except Exception as e:
+        log_admin_event("error", f"Failed to write {dated_path} to archive {archive_path}: {e}")
+        # Attempt to move the dated file back into place so we don't lose data
+        try:
+            if not os.path.exists(file_path):
+                os.rename(dated_path, file_path)
+        except Exception:
+            pass
+        return
+
+    # Remove the temporary dated file; keep only the entry inside archive.zip
+    try:
+        os.remove(dated_path)
+    except Exception:
+        log_admin_event("warning", f"Failed to remove temporary archive file {dated_path}")
+
+    # Recreate an empty chat_log.txt so further writes continue normally
+    try:
+        open(file_path, "w", encoding="utf-8").close()
+    except Exception:
+        log_admin_event("warning", f"Failed to recreate empty chat log at {file_path}")
 
 
 def get_folder_size(folder_path: str) -> int:

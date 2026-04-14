@@ -13,6 +13,11 @@ Public Functions
 
 - `log_to_file(user_id: int, role: str, content: str) -> None`:
   - Appends a timestamped chat entry to the user's `chat_log.txt` (role is USER/ASSISTANT/SYSTEM).
+  - If `chat_log.txt` grows beyond 500KB the file is rotated: the old
+    log is renamed with a timestamp suffix (e.g. `chat_log-20260414_153001.txt`)
+    and added into `archive.zip` inside the same user directory. The dated
+    temporary file is removed after archiving and a fresh `chat_log.txt` is
+    recreated so further writes continue normally.
 
 - `get_folder_size(folder_path: str) -> int`:
   - Walks a folder to compute the total size of files in bytes; ignores symbolic links and tolerates files that vanish mid-iteration.
