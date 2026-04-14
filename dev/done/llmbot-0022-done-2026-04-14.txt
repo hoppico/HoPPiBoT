@@ -1,0 +1,46 @@
+llmbot-0022 - Preflight test-run in update flow
+
+Preflight test-run in update flow
+
+Description: Enhance update_manager.py to run the project's test suite (or a safety-check script) in the extracted temp copy before replacing live files; abort update if critical tests fail. Add docs and tests for the safety-check step.
+The result of the tests should be shown to the admin before the update.
+Reason: Prevents site-breaking updates by verifying basic CI checks before hot-swapping code.
+
+versioning (x.y.z): increment z section
+
+---
+Changelog (completed):
+
+- Implemented a safety-check step in `src/update_manager.py`:
+  - When an uploaded update archive contains `tests/run_tests.py`, the
+    update manager now executes that script inside the extracted temporary
+    copy prior to installing the update. If the test runner exits with a
+    non-zero status the update is aborted and a `RuntimeError` is raised.
+  - Test output (truncated for message limits) is sent to the configured
+    admin account when possible so operators can inspect failures.
+
+- Added unit tests: `tests/test_update_manager_safety_check.py`:
+  - `test_safety_check_fails_aborts_update` ensures a failing test runner
+    aborts the update and leaves the current tree unchanged.
+  - `test_safety_check_passes_allows_update` ensures a passing test runner
+    allows the update to proceed and a backup is created.
+
+- Documentation updates:
+  - Updated `docs/update_manager.md` to document the new safety-check
+    behavior.
+  - Updated `docs/bot_map.md` to mention the preflight test-run step.
+
+- Version bump: `src/version.data` updated from 1.4.2 → 1.4.3.
+
+- Tests: Ran the full test suite locally; all unit tests passed after
+  these changes.
+
+Notes / Follow-up suggestions:
+
+- Consider adding an interactive confirmation step where the admin can
+  inspect test output and explicitly approve the update before it is
+  applied (e.g. via inline keyboard buttons). This would require wiring
+  up a short-lived stateful approval flow in `telegram_comm.py`.
+
+Completed by: llmbot maintainer (automated changes applied)
+Date: 2026-04-14

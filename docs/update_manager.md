@@ -9,6 +9,7 @@ Public Functions
   - Validates that the uploaded archive contains a top-level `bot.py` and a `src/` directory; raises `RuntimeError` otherwise.
   - Creates an `Older_versions/` directory next to `current_script_path` and writes a timestamped backup zip (now named `YYYY-MM-DD-HH-MM-SS-bot_backup_<version>.zip` when `src/version.data` is present) that contains the current `bot.py`, the entire `src/` tree, and, when present, the `docs/` and `tests/` directories. Backing up docs and tests preserves maintenance artifacts and CI configuration.
   - Validates extracted paths (ZipSlip protection) and archive integrity, then extracts the uploaded archive into a temporary directory. After sanity checks the new files are moved into place and the update is performed. This reduces the chance of partially-applied updates.
+    - Before replacing the live files, if the extracted tree contains a test runner (conventionally `tests/run_tests.py`) the update manager will execute it inside the extracted directory. If the test run fails the update is aborted and the test output is reported to the configured admin account. This safety-check prevents site-breaking updates from being hot-swapped without basic CI verification.
   - Cleans up temporary files and returns the backup filename on success.
 
 Design Rationale & Safety

@@ -13,6 +13,9 @@ import html
 import zipfile
 import tempfile
 import json
+import asyncio
+import sys
+from . import config
 from .logging_utils import log_admin_event
 
 
@@ -66,7 +69,60 @@ async def perform_update(document, context, current_script_path: str) -> str:
                 shutil.rmtree(temp_extract_dir, ignore_errors=True)
                 raise RuntimeError(f"Failed to extract update archive: {e}")
 
-        # 3. Create a backup of the current tree (so we can rollback)
+        # 3. Run safety-checks (if present) in the extracted temp copy
+        #    This allows the uploaded update to include a small test
+        #    harness (e.g. `tests/run_tests.py`) that will be executed
+        #    inside the extracted tree before we touch the live files.
+        #    If the safety-check fails, abort the update and report
+        #    the test output to the configured admin (when available).
+        test_runner = os.path.join(temp_extract_dir, 'tests', 'run_tests.py')
+        if os.path.exists(test_runner):
+            try:
+                # Spawn the project's test runner using the same Python
+                # interpreter running this process. Capture combined
+                # stdout/stderr so we can relay a concise report to admins.
+                proc = await asyncio.create_subprocess_exec(
+                    sys.executable, 'tests/run_tests.py',
+                    cwd=temp_extract_dir,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.STDOUT
+                )
+                stdout_bytes, _ = await proc.communicate()
+                out_text = stdout_bytes.decode('utf-8', errors='replace') if stdout_bytes else ''
+
+                # Notify admin with a truncated but readable output when
+                # available via the bot context. Do not fail if notifying
+                # the admin is not possible (tests use a DummyContext).
+                try:
+                    admin_id = getattr(config, 'ADMIN_USER_ID', None)
+                    if admin_id and hasattr(context, 'bot') and hasattr(context.bot, 'send_message'):
+                        # Limit message size to avoid Telegram limits
+                        max_len = 3500
+                        snippet = html.escape(out_text)[:max_len]
+                        if proc.returncode == 0:
+                            msg = f"✅ Test suite passed on extracted update.\n\n<pre>{snippet}</pre>"
+                        else:
+                            msg = f"⚠️ Test suite failed on extracted update. Aborting update.\n\n<pre>{snippet}</pre>"
+                        try:
+                            await context.bot.send_message(chat_id=admin_id, text=msg, parse_mode='HTML')
+                        except Exception:
+                            # Non-fatal: continue to raise below if tests failed
+                            pass
+                except Exception:
+                    pass
+
+                if proc.returncode != 0:
+                    log_admin_event('error', f'Test suite failed for uploaded update: exit={proc.returncode}')
+                    # Raise including the full output so callers can display
+                    # a helpful message to the admin user.
+                    raise RuntimeError(f"Test suite failed during update:\n{out_text}")
+            except Exception as e:
+                # If running the test harness itself errored, abort the
+                # update to avoid installing potentially broken code.
+                log_admin_event('error', f'Failed to run update safety-check: {e}')
+                raise
+
+        # 4. Create a backup of the current tree (so we can rollback)
         older_dir = os.path.join(script_dir, "Older_versions")
         os.makedirs(older_dir, exist_ok=True)
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d-%H-%M-%S")

@@ -63,6 +63,11 @@ update is processed end-to-end).
     timestamped backup (including `bot.py`, the `src/` tree and, when present,
     `docs/` and `tests/`), extracts the uploaded archive into a temporary
     directory for validation, and then moves the new files into place.
+  - As an additional safety step, when the extracted archive contains a
+    test runner at `tests/run_tests.py` the update manager executes it inside
+    the extracted copy and aborts the update if the tests fail. Test output is
+    reported back to the configured admin account so operators can inspect
+    failures before an update is applied.
 
 ## Algorithm Flow (high-level)
 
