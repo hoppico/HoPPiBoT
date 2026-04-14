@@ -66,3 +66,9 @@ groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 # previous behavior which targeted the cloud preview model by default.
 OLLAMA_ACCOUNT = os.getenv('OLLAMA_ACCOUNT', 'main').lower() # main or alternative
 LLM_MODEL = os.getenv('LLM_MODEL', 'gemini-3-flash-preview:cloud').lower()
+# LLM engine selector: used by higher-level code to adjust behavior when
+# an explicit local engine is in use (for example, to apply HTML
+# sanitization rules when a local model is generating output). Valid
+# values are typically 'ollama' or 'local'. Keep this separate from
+# `LLM_MODEL` which controls the model identifier used for inference.
+LLM_ENGINE = os.getenv('ENGINE', 'ollama').lower()

@@ -8,7 +8,7 @@ update is processed end-to-end).
 
 - `src/config.py` — Central configuration and client creation.
   - Reads environment variables, creates `tavily` and `groq_client` instances,
-    exposes constants like `BASE_CHAT_DIR`, `ADMIN_USER_ID`, and `LLM_ENGINE`.
+    exposes constants like `BASE_CHAT_DIR`, `ADMIN_USER_ID`, `LLM_MODEL`, and `OLLAMA_ACCOUNT` (and `LLM_ENGINE` for engine selection).
 
 - `src/telegram_comm.py` — Telegram integration and message handling.
   - Registers CommandHandlers, CallbackQueryHandlers and a single

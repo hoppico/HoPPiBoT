@@ -14,6 +14,8 @@ Exposed Constants & Objects
 - `BASE_LOG_DIR` (str): Directory used for internal/admin logs (default `./logs`).
 - `tavily` (TavilyClient | None): Instance of `TavilyClient` when `TAVILY_API_KEY` is present, otherwise `None`.
 - `groq_client` (Groq | None): Instance of `Groq` when `GROQ_API_KEY` is present, otherwise `None`.
+ - `LLM_MODEL` (str): The configured model identifier used for inference (for example `gemini-3-flash-preview:cloud` or a local model id).
+ - `OLLAMA_ACCOUNT` (str): Which Ollama account to use; when set to `alternative` the wrapper may construct an alternative client.
  - `LLM_ENGINE` (str): The chosen LLM engine read from the `ENGINE` environment variable. Can be `local` or `ollama`. Defaults to `ollama`.
 
 Behavior

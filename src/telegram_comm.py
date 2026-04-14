@@ -1015,6 +1015,10 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                     response_text = res.get('response_text', '')
                                     send_text = response_text
                                     try:
+                                        # When a local LLM engine is configured, the model may
+                                        # produce HTML-like output that Telegram can't parse.
+                                        # Sanitize the assistant output to avoid BadRequest
+                                        # parse errors by balancing/escaping unsupported tags.
                                         if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
                                             send_text = sanitize_for_telegram_html(response_text)
                                     except Exception:
@@ -1237,6 +1241,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                                     response_text = res.get('response_text', '')
                                     send_text = response_text
                                     try:
+                                        # Sanitize model output when running a local LLM
+                                        # to avoid Telegram HTML parse errors.
                                         if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
                                             send_text = sanitize_for_telegram_html(response_text)
                                     except Exception:
@@ -1372,6 +1378,8 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # Telegram HTML parse errors caused by unbalanced/unsupported tags.
             send_text = response_text
             try:
+                # If the configured engine is local, sanitize any HTML-like
+                # output produced by the model before sending to Telegram.
                 if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
                     send_text = sanitize_for_telegram_html(response_text)
             except Exception as e:

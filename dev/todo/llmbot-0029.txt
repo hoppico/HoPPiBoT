@@ -1,2 +1,3 @@
+Add safe model-switch command & validation: When admin runs /llmmodel or /ollamaaccount, validate before writing .env, create a backup first, then update, and then validate the modified .env and by a test inference instead of blind restart. Finally in case the file is ok, delete the backup. if the file was with issues, replace it with the backup. Finally delete the backup.
 
 versioning (x.y.z): increment z section
