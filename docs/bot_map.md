@@ -15,6 +15,11 @@ update is processed end-to-end).
     MessageHandler (`handle_message`).
   - Admin handlers: `admin_help`, `admin_restart`, `admin_update`, `admin_log`,
     `admin_users`, `admin_getchat`, `admin_llmmodel`, `admin_ollamaaccount`, `admin_button_callback`.
+    Note: `admin_llmmodel` and `admin_ollamaaccount` perform safe on-disk `.env`
+    updates: a timestamped backup is created, the file is updated atomically,
+    and a lightweight test inference is run to validate the new configuration
+    before the backup is removed and the service restarted. On validation
+    failure the previous `.env` is restored.
   - User handlers: `start`, `handle_message` (the main workhorse).
   - Implements per-user in-memory state: `user_conversations` and
     `user_highest_msg_id` and the "sequential nuke" behavior on edits.

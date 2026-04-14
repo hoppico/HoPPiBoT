@@ -44,7 +44,10 @@ class TestLLMModelCommand(unittest.TestCase):
             user_id = config.ADMIN_USER_ID
             message = DummyMessage(chat_id=user_id, message_id=10, text='/llmmodel new-model:1')
 
-            with patch('src.telegram_comm.subprocess.Popen') as mock_popen:
+            with patch('src.telegram_comm.subprocess.Popen') as mock_popen, patch('src.llm.ollama.chat') as mock_chat:
+                # Simulate a successful validation inference
+                mock_chat.return_value = {'message': {'content': 'ok'}}
+
                 # Run the handler
                 self.run_handler(message, ['new-model:1'])
 
@@ -55,6 +58,9 @@ class TestLLMModelCommand(unittest.TestCase):
 
                 # Confirm the admin was informed with only the updated line
                 self.assertTrue(any('LLM_MODEL=new-model:1' in r for r in message.replies), f"Replies: {message.replies}")
+
+                # Confirm validation inference was attempted
+                self.assertTrue(mock_chat.called)
 
                 # Confirm restart was attempted
                 self.assertTrue(mock_popen.called)

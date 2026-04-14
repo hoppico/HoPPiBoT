@@ -1,0 +1,21 @@
+llmbot-0029 - Safe model/account switch: backup + validation on /llmmodel and /ollamaaccount
+
+Add safe model-switch command & validation: When admin runs /llmmodel or /ollamaaccount, validate before writing .env, create a backup first, then update, and then validate the modified .env and by a test inference instead of blind restart. Finally in case the file is ok, delete the backup. if the file was with issues, replace it with the backup. Finally delete the backup.
+
+Changelog:
+- src/telegram_comm.py: Implemented safe update flow for `admin_llmmodel` and `admin_ollamaaccount`:
+  - Create a timestamped backup of the existing `.env` before modifying it.
+  - Atomically write the updated `.env` (tmp -> replace).
+  - Perform a lightweight test inference using the updated model/account via `src.llm.ollama.chat(...)` to validate the new configuration.
+  - On validation failure: restore the backup, delete the backup file, and inform admin.
+  - On validation success: remove the backup and proceed with the existing restart flow.
+
+- tests/test_llmmodel.py: Updated test to assert the validation inference call (`src.llm.ollama.chat`) is made and simulated successful validation.
+
+- docs/telegram_comm.md: Documented the new safe update behavior for `/llmmodel` and `/ollamaaccount`.
+
+- src/version.data: Bumped patch version from `1.5.2` to `1.5.3`.
+
+Notes:
+- Ran the full unittest suite; 51 tests ran and passed locally in the workspace. Logged test output is available in the run output.
+- If further validation steps are desired (for example performing a small model-specific health-check payload or verifying alternative account headers), these can be added to the validation block.

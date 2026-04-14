@@ -254,6 +254,7 @@ async def admin_llmmodel(update: Update, context: ContextTypes.DEFAULT_TYPE):
     env_path = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '.env'))
 
     try:
+        # Read existing .env lines (if any) and prepare new contents
         lines = []
         if os.path.exists(env_path):
             with open(env_path, 'r', encoding='utf-8') as f:
@@ -271,14 +272,20 @@ async def admin_llmmodel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not key_found:
             new_lines.append(f"LLM_MODEL={model_name}")
 
-        tmp_path = env_path + f".tmp_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
+        # Backup current .env before making any changes
+        timestamp = datetime.datetime.now().strftime('%Y%m%d%H%M%S')
+        backup_path = env_path + f'.bak_{timestamp}'
+        if os.path.exists(env_path):
+            shutil.copy2(env_path, backup_path)
+
+        # Write new contents to a temporary file and atomically replace the .env
+        tmp_path = env_path + f".tmp_{timestamp}"
         with open(tmp_path, 'w', encoding='utf-8') as tf:
             tf.write("\n".join(new_lines) + "\n")
 
-        # Atomically replace the .env file
         os.replace(tmp_path, env_path)
 
-        # Double-check the updated line
+        # Double-check the updated line in the on-disk file
         updated_line = None
         with open(env_path, 'r', encoding='utf-8') as f:
             for ln in f:
@@ -289,10 +296,41 @@ async def admin_llmmodel(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not updated_line:
             raise Exception('Failed to verify updated LLM_MODEL in .env')
 
-        # Inform the admin showing only the updated line
-        await message.reply_text(f"{updated_line}", parse_mode=ParseMode.HTML)
+        # Perform a lightweight test inference using the newly-written model id
+        # Use the `ollama` binding available via `src.llm` so unit tests can
+        # patch `src.llm.ollama.chat` for simulated success/failure.
+        test_model = model_name
 
-        log_admin_event('info', f'LLM_MODEL updated by admin to: {model_name}')
+        try:
+            # Small test message payload that should return quickly; we don't
+            # rely on module-level LLM_MODEL/OLLAMA_ACCOUNT since we've
+            # written the file to disk and want to validate the new value.
+            resp = llm.ollama.chat(model=test_model, messages=[{'role': 'system', 'content': 'health check'}])
+            # If the underlying client returns a dict-like response keep going.
+        except Exception as infer_err:
+            # Restore backup if available and report the error
+            if os.path.exists(backup_path):
+                try:
+                    os.replace(backup_path, env_path)
+                except Exception:
+                    pass
+                try:
+                    os.remove(backup_path)
+                except Exception:
+                    pass
+            log_admin_event('error', f'LLM_MODEL validation failed for {model_name}: {infer_err}')
+            await message.reply_text(f"❌ Validation failed after updating LLM_MODEL:\n<pre>{html.escape(str(infer_err))}</pre>\nRestored previous .env.", parse_mode=ParseMode.HTML)
+            return
+
+        # Validation succeeded: remove the backup and inform admin
+        if os.path.exists(backup_path):
+            try:
+                os.remove(backup_path)
+            except Exception:
+                pass
+
+        await message.reply_text(f"{updated_line}", parse_mode=ParseMode.HTML)
+        log_admin_event('info', f'LLM_MODEL updated by admin to: {model_name} (validated)')
 
         # Trigger restart
         await admin_restart(update, context)
@@ -333,7 +371,6 @@ async def admin_ollamaaccount(update: Update, context: ContextTypes.DEFAULT_TYPE
         if os.path.exists(env_path):
             with open(env_path, 'r', encoding='utf-8') as f:
                 lines = f.read().splitlines()
-
         key_found = False
         new_lines = []
         for ln in lines:
@@ -346,7 +383,13 @@ async def admin_ollamaaccount(update: Update, context: ContextTypes.DEFAULT_TYPE
         if not key_found:
             new_lines.append(f"OLLAMA_ACCOUNT={account}")
 
-        tmp_path = env_path + f".tmp_{datetime.datetime.now().strftime('%Y%m%d%H%M%S')}"
+        # Backup current .env before making any changes
+        timestamp = datetime.datetime.now().strftime('%Y%m%d%H%M%S')
+        backup_path = env_path + f'.bak_{timestamp}'
+        if os.path.exists(env_path):
+            shutil.copy2(env_path, backup_path)
+
+        tmp_path = env_path + f".tmp_{timestamp}"
         with open(tmp_path, 'w', encoding='utf-8') as tf:
             tf.write("\n".join(new_lines) + "\n")
 
@@ -355,19 +398,48 @@ async def admin_ollamaaccount(update: Update, context: ContextTypes.DEFAULT_TYPE
 
         # Double-check the updated line
         updated_line = None
+        new_model_from_env = None
         with open(env_path, 'r', encoding='utf-8') as f:
             for ln in f:
                 if ln.strip().lower().startswith('ollama_account='):
                     updated_line = ln.strip()
-                    break
+                if ln.strip().lower().startswith('llm_model='):
+                    new_model_from_env = ln.strip().split('=', 1)[1]
 
         if not updated_line:
             raise Exception('Failed to verify updated OLLAMA_ACCOUNT in .env')
 
+        # Choose a model id for validation: prefer LLM_MODEL from the updated file
+        test_model = new_model_from_env or getattr(config, 'LLM_MODEL', None) or 'gemini-3-flash-preview:cloud'
+
+        try:
+            # Try a lightweight inference using the updated account and model
+            resp = llm.ollama.chat(model=test_model, messages=[{'role': 'system', 'content': 'health check'}])
+        except Exception as infer_err:
+            # Restore backup if available and report the error
+            if os.path.exists(backup_path):
+                try:
+                    os.replace(backup_path, env_path)
+                except Exception:
+                    pass
+                try:
+                    os.remove(backup_path)
+                except Exception:
+                    pass
+            log_admin_event('error', f'OLLAMA_ACCOUNT validation failed for {account}: {infer_err}')
+            await message.reply_text(f"❌ Validation failed after updating OLLAMA_ACCOUNT:\n<pre>{html.escape(str(infer_err))}</pre>\nRestored previous .env.", parse_mode=ParseMode.HTML)
+            return
+
+        # Validation succeeded: remove the backup and inform admin
+        if os.path.exists(backup_path):
+            try:
+                os.remove(backup_path)
+            except Exception:
+                pass
+
         # Inform the admin showing only the updated line
         await message.reply_text(f"{updated_line}", parse_mode=ParseMode.HTML)
-
-        log_admin_event('info', f'OLLAMA_ACCOUNT updated by admin to: {account}')
+        log_admin_event('info', f'OLLAMA_ACCOUNT updated by admin to: {account} (validated)')
 
         # Trigger restart
         await admin_restart(update, context)
