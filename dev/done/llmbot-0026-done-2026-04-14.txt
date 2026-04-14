@@ -1,0 +1,21 @@
+llmbot-0026 - Regenerate README from docs and bump patch version
+
+Original ticket:
+Read all the documentations.
+read the bot map
+read the current README.md, and then rewrite it based on whatever you read from previous two steps.
+versioning (x.y.z): increment z section
+
+Changelog (what I changed to complete this ticket):
+- Rewrote project README at `README.md` to summarise features, quick-start,
+  configuration, testing, and update/deployment instructions matching
+  the repository `docs/` and current behavior.
+- Incremented `src/version.data` patch version from `1.5.1` to `1.5.2`.
+- Created this done ticket file and removed the original todo entry.
+
+Validation performed:
+- Ran the full test suite via `python3 tests/run_tests.py` — all tests passed.
+
+Notes / follow-ups:
+- If you want a more extensive README (examples, screenshots, or a
+  generated `requirements.txt`), I can add that in a follow-up ticket.

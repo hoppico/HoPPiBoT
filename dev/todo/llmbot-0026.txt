@@ -1,4 +1,0 @@
-Read all the documentations.
-read the bot map
-read the current README.md, and then rewrite it based on whatever you read from previous two steps.
-versioning (x.y.z): increment z section
