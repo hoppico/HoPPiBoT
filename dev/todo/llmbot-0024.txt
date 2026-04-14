@@ -1,2 +1,0 @@
-Every 12 hours, the bot should run the unit tests, and keep the results in the log. In case there is a failure, it should send a message to the admin, and inform about the unit test failure, and tells which test was failed.
-versioning (x.y.z): increment z section 

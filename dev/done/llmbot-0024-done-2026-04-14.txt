@@ -1,0 +1,31 @@
+llmbot-0024 - Periodic unit-test runs and admin notifications
+
+Every 12 hours, the bot should run the unit tests, and keep the results in the log. In case there is a failure, it should send a message to the admin, and inform about the unit test failure, and tells which test was failed.
+versioning (x.y.z): increment z section
+
+---
+Changelog (completed):
+
+- Added `src/periodic_tests.py` which implements:
+  - `run_tests_once(project_root=None)` — asynchronously runs `tests/run_tests.py` in the provided project root and returns `(returncode, output)`.
+  - `process_test_result(returncode, output, job=None)` — logs the full output to the admin daily log and, when a job/application bot is available, sends a concise admin message with a failing-test summary and truncated output.
+  - `periodic_test_job(job)` — JobQueue callback that runs the test runner and processes results.
+
+- Scheduled the periodic job from `src/telegram_comm.py::register_handlers` using the application's `job_queue`:
+  - The job is scheduled to run every 12 hours, with the first run shortly after startup.
+  - The scheduling is defensive: when `job_queue` is unavailable (tests or stubbed apps) scheduling is skipped and an admin log entry is written.
+
+- Tests added: `tests/test_periodic_tests.py`:
+  - Verifies that `run_tests_once()` runs the provided test runner script and correctly returns output and exit code for both passing and failing runners.
+  - Verifies that `process_test_result()` sends a Telegram message to the configured admin when a job/application bot is provided.
+
+- Version bump: `src/version.data` updated from `1.4.3` → `1.4.4`.
+
+Notes / Follow-up:
+
+- Consider adding a configuration switch (env var) to enable/disable periodic tests
+  or to change the interval without editing source code. A small `PERIODIC_TEST_INTERVAL_SECONDS`
+  env var would be convenient for ops.
+
+Completed by: llmbot maintainer (automated changes applied)
+Date: 2026-04-14

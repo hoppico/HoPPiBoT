@@ -24,6 +24,7 @@ from telegram.error import BadRequest
 from telegram.ext import CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
 from . import config, llm, speech, update_manager
+from .periodic_tests import periodic_test_job
 from .logging_utils import log_admin_event, log_to_file, get_user_dir, get_folder_size, enforce_folder_size_limit
 from .html_utils import sanitize_for_telegram_html
 from .pdf_utils import extract_text_from_pdf, render_pdf_pages_to_images
@@ -1248,5 +1249,21 @@ def register_handlers(app, current_script_path: str):
         (~filters.COMMAND),
         handle_message
     ))
+
+    # Schedule periodic unit-test runs (every 12 hours) so administrators
+    # can be alerted proactively about breaking changes in deployed
+    # environments. We only schedule this when the Application exposes a
+    # `job_queue` (the real bot runtime). In test or stubbed environments
+    # the scheduling is skipped to avoid side effects.
+    try:
+        if hasattr(app, 'job_queue') and getattr(app, 'job_queue') is not None:
+            # Run first check shortly after startup so we get an early signal
+            # if something is wrong, then every 12 hours thereafter.
+            app.job_queue.run_repeating(periodic_test_job, interval=12 * 3600, first=60)
+            log_admin_event("info", "Scheduled periodic test-run every 12 hours.")
+        else:
+            log_admin_event("info", "JobQueue unavailable; periodic test-run not scheduled.")
+    except Exception as e:
+        log_admin_event("error", f"Failed to schedule periodic test-run: {e}")
 
     log_admin_event("info", "Bot successfully started and is listening for messages, edits, images, documents, and voice notes.")
