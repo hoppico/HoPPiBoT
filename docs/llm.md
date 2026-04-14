@@ -19,16 +19,33 @@ Public Functions
  - Set `LLM_MODEL` to the desired Ollama model id (for example `gemma4:e4b` for a local-style model or `gemini-3-flash-preview:cloud` for the default cloud model).
  - The `OLLAMA_ACCOUNT` environment variable controls whether the wrapper
    uses the default `ollama.chat(...)` function or constructs an explicit
-   `ollama.Client` to route requests through an alternate account. Set
-   `OLLAMA_ACCOUNT=alternative` and provide `OLLAMA_ALTERNATIVE_API_KEY` to
-   use the alternate client. The alternate client is created with
-   `host='https://api.ollama.com'` and headers including
-   `Authorization: Bearer <OLLAMA_ALTERNATIVE_API_KEY>`.
-   The alternative client is created with `host='https://api.ollama.com'` and
-   headers including `Authorization: Bearer <OLLAMA_ALTERNATIVE_API_KEY>`. This
-   option is provided to route requests through an alternate Ollama account
-   (for example, to bypass local or weekly usage limits).
+  `ollama.Client` to route requests through an alternate account. Set
+  `OLLAMA_ACCOUNT=alternative` and provide `OLLAMA_ALTERNATIVE_API_KEY` to
+  use the alternate client. The alternate client is created with
+  `host='https://api.ollama.com'` and headers including
+  `Authorization: Bearer <OLLAMA_ALTERNATIVE_API_KEY>`. This option is
+  provided to route requests through an alternate Ollama account (for
+  example, to bypass local or weekly usage limits).
+
+  Implementation notes:
+  - When using the `alternative` account the wrapper prefers a module-level
+    `Client` symbol (allowing unit tests to patch `src.llm.Client`). If the
+    module-level `Client` is not present the wrapper will attempt to obtain
+    a `Client` attribute from the imported `ollama` module via
+    `getattr(ollama, 'Client', None)` to avoid brittle `from ollama import
+    Client` imports which can raise `ImportError` in certain environments.
+  - If no `Client` is available when `OLLAMA_ACCOUNT=alternative`, the
+    wrapper falls back to calling `ollama.chat()` if available and logs a
+    warning. This keeps unit tests and CI environments working when the
+    dedicated client isn't installed but `OLLAMA_ACCOUNT` happens to be
+    set to `alternative`.
 - `get_web_search` normalizes the query a bit and limits results; it returns a text snippet that is appended to the system prompt used by `src/telegram_comm`.
+ - `get_web_search` normalizes the query a bit and limits results; if the
+   Tavily client is not configured or does not implement the expected
+   `search()` method the function returns a short "Search unavailable"
+   placeholder so callers can continue building prompts without raising
+   exceptions. When Tavily is configured but raises, the function logs the
+   error and returns a compact failure message.
 
 Testing
 - Unit tests should patch `src.llm.ollama.chat` and `src.llm.tavily` to verify behavior under success and failure conditions (see `tests/test_llm.py`).

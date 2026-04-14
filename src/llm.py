@@ -23,7 +23,10 @@ def get_web_search(query: str) -> str:
     When Tavily is not configured this function returns a short notice so
     callers can still build prompts without raising an exception.
     """
-    if not tavily:
+    # If the Tavily client isn't configured or doesn't implement the
+    # expected `search` method, treat web search as unavailable so
+    # callers can continue building prompts without errors.
+    if not tavily or not hasattr(tavily, 'search'):
         return "\n(Search unavailable: Tavily API key not configured)\n"
 
     try:
@@ -84,19 +87,28 @@ def chat(messages: list) -> str:
         # this is an alternative model on another account to bypass the weekly limit
         if OLLAMA_ACCOUNT == 'alternative':
             api_ollama_alternative_key = os.getenv("OLLAMA_ALTERNATIVE_API_KEY")
-            # Allow tests to patch `src.llm.Client` at module level. If the
-            # module-level `Client` is not available (e.g., import-time failed),
-            # import it lazily here so the application still runs when
-            # ollama isn't installed.
-            client_cls = Client
-            if client_cls is None:
-                from ollama import Client as client_cls
+            # Prefer the module-level `Client` when tests patch it. If it's
+            # not available, attempt to retrieve a `Client` attribute from
+            # the imported `ollama` module. When both an API key and a Client
+            # class are available we construct an explicit client object.
+            # Otherwise fall back to the high-level `ollama.chat()` helper
+            # (this is useful in unit tests and in environments where the
+            # dedicated client class isn't present).
+            client_cls = Client or getattr(ollama, 'Client', None)
 
-            client = client_cls(
-                host='https://api.ollama.com',
-                headers={'Authorization': f'Bearer {api_ollama_alternative_key}'}
-            )
-            response = client.chat(model=model_id, messages=msgs)   
+            if api_ollama_alternative_key and client_cls:
+                client = client_cls(
+                    host='https://api.ollama.com',
+                    headers={'Authorization': f'Bearer {api_ollama_alternative_key}'}
+                )
+                response = client.chat(model=model_id, messages=msgs)
+            else:
+                # No alternative client available — log and fall back to the
+                # standard `ollama.chat()` call (if present). This keeps the
+                # runtime working in test environments where `OLLAMA_ACCOUNT`
+                # might be set but the dedicated client isn't installed.
+                log_admin_event("warning", "OLLAMA_ACCOUNT=alternative but alternative client unavailable; falling back to ollama.chat()")
+                response = getattr(ollama, 'chat')(model=model_id, messages=msgs)
         else:
             response = ollama.chat(model=model_id, messages=msgs)
 

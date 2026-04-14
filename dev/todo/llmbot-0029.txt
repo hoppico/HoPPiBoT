@@ -1,2 +1,2 @@
 
-versioning (x.y.z): increment y section
+versioning (x.y.z): increment z section
