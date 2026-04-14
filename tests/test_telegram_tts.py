@@ -74,8 +74,20 @@ class TestTelegramTTSCallback(unittest.TestCase):
                     f.write(b'fakeogg')
 
             with patch('src.telegram_comm.get_user_dir', return_value=tmpdir):
-                with patch('src.speech.synthesize_text_to_ogg', new=fake_synthesize):
-                    asyncio.run(telegram_comm.admin_button_callback(update, context))
+                    def immediate_submit(fn, *a, on_done=None, on_error=None):
+                        # Run heavy job synchronously in tests
+                        res = fn(*a)
+                        if on_done:
+                            try:
+                                loop = asyncio.get_running_loop()
+                                loop.create_task(on_done(res))
+                            except RuntimeError:
+                                pass
+                        return None
+
+                    with patch('src.speech.synthesize_text_to_ogg', new=fake_synthesize):
+                        with patch('src.telegram_comm.tasks.submit', new=immediate_submit):
+                            asyncio.run(telegram_comm.admin_button_callback(update, context))
 
             # Ensure the temporary 'Generating...' reply was posted
             self.assertTrue(update.callback_query.message.replies)

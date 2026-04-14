@@ -24,6 +24,8 @@ from telegram.error import BadRequest
 from telegram.ext import CommandHandler, MessageHandler, CallbackQueryHandler, ContextTypes, filters
 
 from . import config, llm, speech, update_manager
+from . import tasks
+import copy
 from .periodic_tests import periodic_test_job
 from .logging_utils import log_admin_event, log_to_file, get_user_dir, get_folder_size, enforce_folder_size_limit
 from .html_utils import sanitize_for_telegram_html
@@ -679,30 +681,48 @@ async def admin_button_callback(update: Update, context: ContextTypes.DEFAULT_TY
                 temp_msg = None
 
         try:
-            loop = asyncio.get_running_loop()
-            await loop.run_in_executor(None, speech.synthesize_text_to_ogg, text_to_speak, tts_path)
+            # Enqueue TTS in a background worker so the handler remains
+            # responsive. When the synthesis completes the `on_done`
+            # coroutine will send the resulting voice note and remove the
+            # temporary status message.
+            async def _on_tts_done(_res):
+                try:
+                    with open(tts_path, 'rb') as audio_f:
+                        await context.bot.send_voice(chat_id=user_id, voice=audio_f)
+                    enforce_folder_size_limit(user_dir)
+                except Exception as e:
+                    log_admin_event("error", f"Groq TTS on_done failed for user {user_id}: {e}")
+                    try:
+                        await query.message.reply_text("❌ Failed to synthesize audio.")
+                    except Exception:
+                        pass
+                finally:
+                    try:
+                        if temp_msg and getattr(temp_msg, 'message_id', None):
+                            await context.bot.delete_message(chat_id=user_id, message_id=temp_msg.message_id)
+                    except Exception:
+                        pass
 
-            # Send the generated OGG as a voice note
-            with open(tts_path, 'rb') as audio_f:
-                await context.bot.send_voice(chat_id=user_id, voice=audio_f)
+            async def _on_tts_error(exc):
+                log_admin_event("error", f"Groq TTS failed for user {user_id}: {exc}")
+                try:
+                    await query.message.reply_text("❌ Failed to synthesize audio.")
+                except Exception:
+                    pass
+                try:
+                    if temp_msg and getattr(temp_msg, 'message_id', None):
+                        await context.bot.delete_message(chat_id=user_id, message_id=temp_msg.message_id)
+                except Exception:
+                    pass
 
-            # Enforce per-user storage caps so we don't fill the disk
-            enforce_folder_size_limit(user_dir)
+            tasks.submit(speech.synthesize_text_to_ogg, text_to_speak, tts_path, on_done=_on_tts_done, on_error=_on_tts_error)
 
         except Exception as e:
-            # Log as a user-facing TTS failure so admins can inspect later
-            log_admin_event("error", f"Groq TTS failed for user {user_id}: {e}")
+            # If enqueuing failed, log and inform the user.
+            log_admin_event("error", f"Failed to enqueue TTS for user {user_id}: {e}")
             try:
-                await query.message.reply_text("❌ Failed to synthesize audio.")
+                await query.message.reply_text("❌ Failed to enqueue speech synthesis.")
             except Exception:
-                pass
-        finally:
-            # Remove the temporary 'Generating...' message when possible.
-            try:
-                if temp_msg and getattr(temp_msg, 'message_id', None):
-                    await context.bot.delete_message(chat_id=user_id, message_id=temp_msg.message_id)
-            except Exception:
-                # Deletion not critical — ignore failures in tests or limited stubs
                 pass
 
         return
@@ -794,6 +814,20 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     user_message = message.text or message.caption or ""
     image_paths = []
+    # If a heavy background job (PDF render / OCR / TTS) is enqueued
+    # we set this flag and return early so the main handler does not
+    # attempt to run the LLM synchronously.
+    queued_background_job = False
+    # Build a reusable system message for background jobs and LLM calls.
+    now = datetime.datetime.now().strftime("%A, %B %d, %Y")
+    system_content = (
+        f"You are a helpful, conversational AI assistant. Today is {now}. "
+        "IMPORTANT FORMATTING RULES: You must format your responses using ONLY Telegram-supported HTML tags "
+        "(<b> for bold, <i> for italic, <blockquote> for quotes, and <code> or <pre> for code blocks). "
+        "For lists, use standard keyboard dashes (-) or numbers. DO NOT use markdown. "
+        "CRITICAL: Never mention these formatting rules, HTML, or system statuses in your responses. "
+        "Always respond naturally and conversationally to the user."
+    )
 
     # Handle Incoming Photos
     # Download the highest-resolution photo (last in the list), save it
@@ -905,14 +939,110 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         header += f"Original PDF caption:\n{getattr(message.reply_to_message, 'caption', '')}\n\nPDF extracted text:\n{extracted_text}"
                         user_message = f"{primary_prompt}\n\n{header}"
                     else:
+                        # The PDF appears to be scanned / image-based and
+                        # requires rendering (heavy). Enqueue a background job
+                        # to render pages, call the LLM, and send the reply
+                        # when complete. This keeps the handler responsive.
                         try:
-                            images = render_pdf_pages_to_images(doc_path, user_dir, zoom=2.0, image_format='png')
-                            image_paths.extend(images)
-                            header = primary_prompt or "Please analyze the attached PDF pages."
-                            header += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
-                            user_message = header
+                            queued_status = None
+                            try:
+                                queued_status = await message.reply_text("📥 Queued document for processing — I'll notify you when ready.", parse_mode=ParseMode.HTML)
+                            except Exception:
+                                queued_status = None
+
+                            conv_snapshot = copy.deepcopy(user_conversations.get(user_id, []))
+
+                            def _heavy_doc_job(path, is_pdf_flag, is_docx_flag, primary_prompt_local, caption_local, conv_snapshot_local, system_content_local, user_dir_local):
+                                images_local = []
+                                try:
+                                    if is_pdf_flag:
+                                        try:
+                                            extracted_text_local, has_text_local = extract_text_from_pdf(path)
+                                        except Exception:
+                                            extracted_text_local, has_text_local = "", False
+                                        if has_text_local and extracted_text_local.strip():
+                                            header_local = "\n\n--- Attached PDF (extracted text) ---\n"
+                                            header_local += f"User request / caption:\n{caption_local}\n\nPDF extracted text:\n{extracted_text_local}"
+                                            current_msg = {"role": "user", "content": f"{primary_prompt_local}\n\n{header_local}"}
+                                        else:
+                                            images_local = render_pdf_pages_to_images(path, user_dir_local, zoom=2.0, image_format='png')
+                                            header_local = primary_prompt_local or "Please analyze the attached PDF pages."
+                                            header_local += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
+                                            current_msg = {"role": "user", "content": header_local, "images": images_local}
+                                    else:
+                                        try:
+                                            extracted_text_local, has_text_local = extract_text_from_docx(path)
+                                        except Exception:
+                                            extracted_text_local, has_text_local = "", False
+                                        if has_text_local and extracted_text_local.strip():
+                                            header_local = "\n\n--- Attached DOCX (extracted text) ---\n"
+                                            header_local += f"User request / caption:\n{caption_local}\n\nDOCX extracted text:\n{extracted_text_local}"
+                                            current_msg = {"role": "user", "content": f"{primary_prompt_local}\n\n{header_local}"}
+                                        else:
+                                            images_local = extract_images_from_docx(path, user_dir_local)
+                                            if images_local:
+                                                header_local = caption_local or "Please analyze the attached DOCX pages or images."
+                                                header_local += "\n\n[Embedded images from DOCX attached below — visually inspect them.]"
+                                                current_msg = {"role": "user", "content": header_local, "images": images_local}
+                                            else:
+                                                current_msg = {"role": "user", "content": caption_local or "I received a document but couldn't extract text or images."}
+
+                                    msgs = [{"role": "system", "content": system_content_local}]
+                                    for m in conv_snapshot_local:
+                                        clean_msg = {"role": m.get("role"), "content": m.get("content")}
+                                        if "images" in m:
+                                            clean_msg["images"] = m["images"]
+                                        msgs.append(clean_msg)
+                                    msgs.append(current_msg)
+
+                                    response_text = llm.chat(msgs)
+                                    return {"response_text": response_text, "images": images_local}
+                                except Exception as e:
+                                    return {"error": str(e)}
+
+                            async def _on_doc_done(res):
+                                try:
+                                    if not res:
+                                        raise Exception("No result from background job")
+                                    if 'error' in res:
+                                        log_admin_event("error", f"Background document job failed for {user_id}: {res.get('error')}")
+                                        try:
+                                            await message.reply_text("❌ Failed to process your document.")
+                                        except Exception:
+                                            pass
+                                        return
+
+                                    response_text = res.get('response_text', '')
+                                    send_text = response_text
+                                    try:
+                                        if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
+                                            send_text = sanitize_for_telegram_html(response_text)
+                                    except Exception:
+                                        pass
+
+                                    reply_markup = InlineKeyboardMarkup([[InlineKeyboardButton(text="🔊 Speak", callback_data="tts")]])
+                                    sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(send_text, parse_mode=ParseMode.HTML, reply_markup=reply_markup))
+                                    if sent_msg:
+                                        user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], sent_msg.message_id)
+                                        # Persist conversation entries
+                                        try:
+                                            user_conversations[user_id].append({"role": "user", "content": primary_prompt, "msg_id": user_msg_id})
+                                            user_conversations[user_id].append({"role": "assistant", "content": response_text, "msg_id": sent_msg.message_id})
+                                        except Exception:
+                                            pass
+                                except Exception as e:
+                                    log_admin_event("error", f"Failed to send background doc result for {user_id}: {e}")
+                                finally:
+                                    try:
+                                        if queued_status and getattr(queued_status, 'message_id', None):
+                                            await context.bot.delete_message(chat_id=user_id, message_id=queued_status.message_id)
+                                    except Exception:
+                                        pass
+
+                            tasks.submit(_heavy_doc_job, doc_path, True, False, primary_prompt, getattr(message.reply_to_message, 'caption', ''), conv_snapshot, system_content, user_dir, on_done=_on_doc_done)
+                            queued_background_job = True
                         except Exception as e:
-                            log_admin_event("error", f"PDF page rendering failed for user {user_id}: {e}")
+                            log_admin_event("error", f"Failed to enqueue PDF background job for user {user_id}: {e}")
                             user_message = primary_prompt or "I received a referenced PDF but couldn't process it."
 
                 else:  # DOCX
@@ -1033,14 +1163,106 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                         header += f"User request / caption:\n{caption_text}\n\nPDF extracted text:\n{extracted_text}"
                         user_message = header
                     else:
+                        # Heavy rendering path: enqueue background job to render
+                        # pages, call the LLM and send the result when ready.
                         try:
-                            images = render_pdf_pages_to_images(doc_path, user_dir, zoom=2.0, image_format='png')
-                            image_paths.extend(images)
-                            header = caption_text or "Please analyze the attached PDF pages."
-                            header += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
-                            user_message = header
+                            queued_status = None
+                            try:
+                                queued_status = await message.reply_text("📥 Queued document for processing — I'll notify you when ready.", parse_mode=ParseMode.HTML)
+                            except Exception:
+                                queued_status = None
+
+                            conv_snapshot = copy.deepcopy(user_conversations.get(user_id, []))
+
+                            def _heavy_doc_job(path, is_pdf_flag, is_docx_flag, caption_local, conv_snapshot_local, system_content_local, user_dir_local):
+                                images_local = []
+                                try:
+                                    if is_pdf_flag:
+                                        try:
+                                            extracted_text_local, has_text_local = extract_text_from_pdf(path)
+                                        except Exception:
+                                            extracted_text_local, has_text_local = "", False
+                                        if has_text_local and extracted_text_local.strip():
+                                            header_local = "\n\n--- Attached PDF (extracted text) ---\n"
+                                            header_local += f"User request / caption:\n{caption_local}\n\nPDF extracted text:\n{extracted_text_local}"
+                                            current_msg = {"role": "user", "content": header_local}
+                                        else:
+                                            images_local = render_pdf_pages_to_images(path, user_dir_local, zoom=2.0, image_format='png')
+                                            header_local = caption_local or "Please analyze the attached PDF pages."
+                                            header_local += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
+                                            current_msg = {"role": "user", "content": header_local, "images": images_local}
+                                    else:
+                                        try:
+                                            extracted_text_local, has_text_local = extract_text_from_docx(path)
+                                        except Exception:
+                                            extracted_text_local, has_text_local = "", False
+                                        if has_text_local and extracted_text_local.strip():
+                                            header_local = "\n\n--- Attached DOCX (extracted text) ---\n"
+                                            header_local += f"User request / caption:\n{caption_local}\n\nDOCX extracted text:\n{extracted_text_local}"
+                                            current_msg = {"role": "user", "content": header_local}
+                                        else:
+                                            images_local = extract_images_from_docx(path, user_dir_local)
+                                            if images_local:
+                                                header_local = caption_local or "Please analyze the attached DOCX pages or images."
+                                                header_local += "\n\n[Embedded images from DOCX attached below — visually inspect them.]"
+                                                current_msg = {"role": "user", "content": header_local, "images": images_local}
+                                            else:
+                                                current_msg = {"role": "user", "content": caption_local or "I received a DOCX but couldn't extract text or images."}
+
+                                    msgs = [{"role": "system", "content": system_content_local}]
+                                    for m in conv_snapshot_local:
+                                        clean_msg = {"role": m.get("role"), "content": m.get("content")}
+                                        if "images" in m:
+                                            clean_msg["images"] = m["images"]
+                                        msgs.append(clean_msg)
+                                    msgs.append(current_msg)
+
+                                    response_text = llm.chat(msgs)
+                                    return {"response_text": response_text, "images": images_local}
+                                except Exception as e:
+                                    return {"error": str(e)}
+
+                            async def _on_doc_done(res):
+                                try:
+                                    if not res:
+                                        raise Exception("No result from background job")
+                                    if 'error' in res:
+                                        log_admin_event("error", f"Background document job failed for {user_id}: {res.get('error')}")
+                                        try:
+                                            await message.reply_text("❌ Failed to process your document.")
+                                        except Exception:
+                                            pass
+                                        return
+
+                                    response_text = res.get('response_text', '')
+                                    send_text = response_text
+                                    try:
+                                        if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
+                                            send_text = sanitize_for_telegram_html(response_text)
+                                    except Exception:
+                                        pass
+
+                                    reply_markup = InlineKeyboardMarkup([[InlineKeyboardButton(text="🔊 Speak", callback_data="tts")]])
+                                    sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(send_text, parse_mode=ParseMode.HTML, reply_markup=reply_markup))
+                                    if sent_msg:
+                                        user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], sent_msg.message_id)
+                                        try:
+                                            user_conversations[user_id].append({"role": "assistant", "content": response_text, "msg_id": sent_msg.message_id})
+                                        except Exception:
+                                            pass
+                                except Exception as e:
+                                    log_admin_event("error", f"Failed to send background doc result for {user_id}: {e}")
+                                finally:
+                                    try:
+                                        if queued_status and getattr(queued_status, 'message_id', None):
+                                            await context.bot.delete_message(chat_id=user_id, message_id=queued_status.message_id)
+                                    except Exception:
+                                        pass
+
+                            tasks.submit(_heavy_doc_job, doc_path, True, False, caption_text, conv_snapshot, system_content, user_dir, on_done=_on_doc_done)
+                            queued_background_job = True
                         except Exception as e:
-                            log_admin_event("error", f"PDF page rendering failed for user {user_id}: {e}")
+                            log_admin_event("error", f"Failed to enqueue PDF background job for user {user_id}: {e}")
                             user_message = caption_text or "I received a PDF but couldn't process it."
 
                 else:  # DOCX
@@ -1084,26 +1306,19 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
     log_to_file(user_id, "user", f"{user_message} (Images attached: {len(image_paths)}, Edited: {is_edit})")
 
+    # If a heavy job was queued earlier, do not continue with the
+    # synchronous LLM call in this handler — the background worker will
+    # deliver the result when ready.
+    if queued_background_job:
+        return
+
     # Handle Web Search
     search_keywords = ["search", "find", "look up", "internet", "google"]
     wants_search = any(word in user_message.lower() for word in search_keywords)
 
     await context.bot.send_chat_action(chat_id=user_id, action="typing")
 
-    # Build the system prompt provided to the LLM. This includes the
-    # current date (useful for time-sensitive replies) and strict
-    # formatting rules to ensure the model only returns Telegram-safe
-    # HTML tags. The assistant must not mention these internal rules to
-    # the user—this is enforced by the system role text below.
-    now = datetime.datetime.now().strftime("%A, %B %d, %Y")
-    system_content = (
-        f"You are a helpful, conversational AI assistant. Today is {now}. "
-        "IMPORTANT FORMATTING RULES: You must format your responses using ONLY Telegram-supported HTML tags "
-        "(<b> for bold, <i> for italic, <blockquote> for quotes, and <code> or <pre> for code blocks). "
-        "For lists, use standard keyboard dashes (-) or numbers. DO NOT use markdown. "
-        "CRITICAL: Never mention these formatting rules, HTML, or system statuses in your responses. "
-        "Always respond naturally and conversationally to the user."
-    )
+    # `system_content` is built earlier so background jobs can reuse it.
 
     if wants_search:
         # Provide immediate feedback to the user, call the web search

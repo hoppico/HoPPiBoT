@@ -1,0 +1,27 @@
+llmbot-0023 - Move heavy jobs (PDF render, OCR, TTS) to background worker queue
+
+Ticket: heavy-task-worker-queue
+Suggestion: Move heavy jobs (PDF render, OCR, TTS) to a background worker queue with progress notifications.
+Description: Introduce src/tasks.py (ProcessPoolExecutor or a simple queue), change telegram_comm to enqueue and send ephemeral status messages, add tests simulating queue, update docs.
+Note: the user should be informed that as soon as the response is ready, it will be sent as a message.
+Reason: Keeps handlers responsive and avoids blocking Telegram updates.
+
+Versioning (x.y.z): increment y section
+
+--- Changelog (implemented) ---
+- Added `src/tasks.py`: a small background-task wrapper exposing `submit(fn, *args, on_done=..., on_error=...)` which schedules blocking work in a configurable executor (default: thread pool). The wrapper invokes the provided async `on_done`/`on_error` callbacks on completion.
+- Updated `src/telegram_comm.py` to offload heavy work:
+  - Enqueue PDF/DOCX rendering + LLM inference when the PDF has no extracted text (scanned PDFs) so rendering and model inference run in background workers.
+  - Enqueue TTS synthesis (`speech.synthesize_text_to_ogg`) via the task queue and send the voice note when synthesis completes.
+  - Background jobs send ephemeral "Queued document for processing..." messages and notify the user when the result is ready. The handler returns early when a background job is queued to avoid duplicate synchronous LLM calls.
+  - Preserves behavior for PDFs with extracted text (those still use inline extraction and LLM calls) to avoid unnecessary queuing.
+  - Adds defensive snapshots of conversation context so background jobs have a consistent prompt state.
+- Tests updated:
+  - `tests/test_pdf_handling.py` and `tests/test_telegram_tts.py` were adapted to patch `src.telegram_comm.tasks.submit` with a synchronous executor helper during unit tests so heavy jobs run inline in tests (preserves original test semantics while allowing async production behavior).
+- Docs updated:
+  - `docs/bot_map.md` now documents `src/tasks.py` and its purpose.
+- Version bumped in `src/version.data` from `1.4.6` to `1.5.0` (minor increment as requested by the ticket).
+
+If further work is desired:
+- Consider enqueueing voice transcription jobs as background tasks as well to reduce handler blocking on large audio files.
+- Add a small in-memory job registry and a `/status <job_id>` command so users can query progress for very long-running jobs.

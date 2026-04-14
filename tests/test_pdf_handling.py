@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import tests  # ensure test stubs are installed
 from src import telegram_comm
+from src import tasks as tasks_module
 
 
 class DummyMessage:
@@ -81,11 +82,26 @@ class TestPDFReplyHandling(unittest.TestCase):
 
         bot = BotStub()
 
+        def immediate_submit(fn, *a, on_done=None, on_error=None):
+            # Execute the heavy job synchronously for tests so the
+            # original behavior (llm.chat called before handler returns)
+            # is preserved.
+            res = fn(*a)
+            if on_done:
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(on_done(res))
+                except RuntimeError:
+                    # no running loop — ignore
+                    pass
+            return None
+
         with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
             with patch('src.telegram_comm.extract_text_from_pdf', return_value=("This is the extracted PDF text.", True)) as mock_extract:
                 with patch('src.llm.chat') as mock_chat:
                     mock_chat.return_value = 'ok'
-                    self.run_handle(message, bot)
+                    with patch('src.telegram_comm.tasks.submit', new=immediate_submit):
+                        self.run_handle(message, bot)
 
                     # Ensure llm.chat was called and the extracted text was included
                     self.assertTrue(mock_chat.called)
@@ -113,12 +129,23 @@ class TestPDFReplyHandling(unittest.TestCase):
         with open(img2, 'wb') as f:
             f.write(b'png2')
 
+        def immediate_submit(fn, *a, on_done=None, on_error=None):
+            res = fn(*a)
+            if on_done:
+                try:
+                    loop = asyncio.get_running_loop()
+                    loop.create_task(on_done(res))
+                except RuntimeError:
+                    pass
+            return None
+
         with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
             with patch('src.telegram_comm.extract_text_from_pdf', return_value=("", False)):
                 with patch('src.telegram_comm.render_pdf_pages_to_images', return_value=[img1, img2]) as mock_render:
                     with patch('src.llm.chat') as mock_chat:
                         mock_chat.return_value = 'ok'
-                        self.run_handle(message, bot)
+                        with patch('src.telegram_comm.tasks.submit', new=immediate_submit):
+                            self.run_handle(message, bot)
 
                         self.assertTrue(mock_render.called)
                         self.assertTrue(mock_chat.called)

@@ -49,6 +49,13 @@ update is processed end-to-end).
   - `extract_images_from_docx(path, out_dir)` to extract `word/media/` files.
 
 - `src/html_utils.py` — Defensive HTML sanitization.
+ - `src/tasks.py` — Background task queue wrapper.
+   - Small helper that offloads CPU- or I/O-heavy synchronous work
+     (for example PDF rendering, OCR, and TTS synthesis) to a
+     configurable executor so the Telegram handlers remain
+     responsive. Exposes a `submit(fn, *args, on_done=...)` API used by
+     `src/telegram_comm.py` to enqueue work and notify users when the
+     response is ready.
   - `sanitize_for_telegram_html(text)` ensures only Telegram-supported tags
     are kept and balances unclosed tags to avoid Telegram `BadRequest`.
 

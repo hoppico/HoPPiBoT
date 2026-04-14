@@ -1,7 +1,0 @@
-Ticket: heavy-task-worker-queue
-Suggestion: Move heavy jobs (PDF render, OCR, TTS) to a background worker queue with progress notifications.
-Description: Introduce src/tasks.py (ProcessPoolExecutor or a simple queue), change telegram_comm to enqueue and send ephemeral status messages, add tests simulating queue, update docs.
-Note: the user should be informed that as soon as the response is ready, it will be sent as a message.
-Reason: Keeps handlers responsive and avoids blocking Telegram updates.
-
-versioning (x.y.z): increment y section
