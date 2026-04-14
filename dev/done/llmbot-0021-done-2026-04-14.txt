@@ -1,0 +1,25 @@
+llmbot-0021 - Include LLM_MODEL and OLLAMA_ACCOUNT in /adminlog reply
+
+When the admin sends /adminlog, the bot should also include about the current valus for LLM_MODEL and and OLLAMA_ACCOUNT from the .env file, and report back to the admin.
+
+versioning (x.y.z): increment z section
+
+-----
+Changelog:
+
+- src/telegram_comm.py: `admin_log` now reads the project `.env` (one
+  directory above `src/`) and includes a small "Configured Environment"
+  block showing `LLM_MODEL` and `OLLAMA_ACCOUNT` (or `(not set)` when
+  absent). This is added above the hardware status so admins can
+  immediately verify runtime configuration.
+
+- tests/test_adminlog_env.py: new unit test verifying the admin reply
+  contains the `LLM_MODEL` and `OLLAMA_ACCOUNT` values read from `.env`.
+
+- src/version.data: bumped patch version from `1.4.1` to `1.4.2`.
+
+- docs/telegram_comm.md and docs/bot_map.md: documented the new admin
+  behavior so maintainers know `/adminlog` reports environment values.
+
+Implemented and tested locally; all relevant unit tests were updated
+or added. Ticket considered complete.

@@ -53,6 +53,7 @@ update is processed end-to-end).
     are kept and balances unclosed tags to avoid Telegram `BadRequest`.
 
 - `src/logging_utils.py` — Logging and per-user storage management.
+  - `admin_log` now also reports configured `LLM_MODEL` and `OLLAMA_ACCOUNT` read from the project's `.env` file to aid quick admin inspection.
   - `log_admin_event`, `log_exception`, `get_user_dir`, `log_to_file`,
     `get_folder_size`, `enforce_folder_size_limit` (LRU-like cleanup).
 

@@ -394,8 +394,34 @@ async def admin_log(update: Update, context: ContextTypes.DEFAULT_TYPE):
             version_prefix += f" (released: {html.escape(str(rel_date))})"
         version_prefix += "\n\n"
 
+    # Read environment config (project root .env) and show key values
+    env_prefix = ""
+    try:
+        env_path = os.path.normpath(os.path.join(os.path.dirname(__file__), '..', '.env'))
+        llm_model = None
+        ollama_account = None
+        if os.path.exists(env_path):
+            with open(env_path, 'r', encoding='utf-8') as ef:
+                for ln in ef:
+                    l = ln.strip()
+                    if not l or l.startswith('#'):
+                        continue
+                    if l.lower().startswith('llm_model='):
+                        llm_model = l.split('=', 1)[1]
+                    elif l.lower().startswith('ollama_account='):
+                        ollama_account = l.split('=', 1)[1]
+
+        # Build a small config block to include in the admin reply
+        env_lines = []
+        env_lines.append(f"<b>LLM Model:</b> {html.escape(str(llm_model)) if llm_model else '(not set)'}")
+        env_lines.append(f"<b>OLLAMA_ACCOUNT:</b> {html.escape(str(ollama_account)) if ollama_account else '(not set)'}")
+        env_prefix = "🧭 <b>Configured Environment</b>\n" + "\n".join(env_lines) + "\n\n"
+    except Exception:
+        # Non-fatal: if reading .env fails, skip including the values
+        env_prefix = ""
+
     stats_msg = (
-        f"{version_prefix}📊 <b>System Hardware Status</b>\n"
+        f"{version_prefix}{env_prefix}📊 <b>System Hardware Status</b>\n"
         f"<b>Disk Free:</b> {free_disk_gb:.2f} GB / {total_disk_gb:.2f} GB\n\n"
         f"<b>Memory (RAM):</b>\n<pre>{mem_stats}</pre>"
     )

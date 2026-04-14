@@ -1,0 +1,7 @@
+Preflight test-run in update flow
+
+Description: Enhance update_manager.py to run the project's test suite (or a safety-check script) in the extracted temp copy before replacing live files; abort update if critical tests fail. Add docs and tests for the safety-check step.
+The result of the tests should be shown to the admin before the update.
+Reason: Prevents site-breaking updates by verifying basic CI checks before hot-swapping code.
+
+versioning (x.y.z): increment z section

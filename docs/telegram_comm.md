@@ -37,6 +37,7 @@ Admin Handlers
 - `admin_log(update, context)`:
   - Replies with hardware status (disk/free, memory) and attaches today's admin log file if present.
   - The reply also includes the current bot `Version` and the `release date` read from `src/version.data` when present so admins can quickly see which release is running.
+  - Additionally includes the current configured `LLM_MODEL` and `OLLAMA_ACCOUNT` values read from the project `.env` file (one directory above `src/`) so admins can verify runtime configuration quickly.
 
 - `memfree(update, context)`:
   - `/memfree <user_id> <ext>` — Admin-only command to delete files matching the given extension

@@ -1,0 +1,4 @@
+Read the documentations entirely, read the python files of the bot in the src directory entirely, and then update the documentations accurately. Add missings, and remove those from the documentation which are not present anymore in the bot codes.
+Also, wherever necessary, insert comments in the python files to make it easier to read and understand the codes.
+Finally update the bot map.
+versioning (x.y.z): increment z section
