@@ -40,7 +40,9 @@ update is processed end-to-end).
 - `src/pdf_utils.py` — PDF processing helpers.
   - `extract_text_from_pdf(path) -> (text, has_text)` and
     `render_pdf_pages_to_images(pdf_path, out_dir, ...)`.
-  - Uses PyMuPDF (fitz) when available.
+  - Uses PyMuPDF (fitz) when available. Default timeouts for extraction and
+    rendering are 60 seconds each (configurable via
+    `PDF_EXTRACT_MAX_SECONDS` and `PDF_RENDER_MAX_SECONDS`).
 
 - `src/docx_utils.py` — DOCX helpers.
   - `extract_text_from_docx(path) -> (text, has_text)` using `python-docx`.

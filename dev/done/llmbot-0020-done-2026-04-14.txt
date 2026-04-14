@@ -1,0 +1,18 @@
+llmbot-0020 - Increase PDF extraction and render timeouts
+
+Small description:
+Increase default time limits used for PDF text extraction and page rendering to at least 60 seconds to accommodate larger or slower PDFs and rendering environments.
+
+Original ticket content:
+To process pdfs, we have defined a specific time limits in seconds. Also for rendering pdf, we have specific time limits. Increase those limits to at least 60 seconds for both.
+Update unit tests.
+Update all the related documentations, everywhere needed.
+Run all the unit tests and make sure they are all passed. If not, find the issue and correct it.
+
+versioning (x.y.z): increment z section
+
+Changelog:
+- Updated `src/pdf_utils.py` to set `PDF_EXTRACT_MAX_SECONDS` and `PDF_RENDER_MAX_SECONDS` default values to 60 seconds.
+- Added `tests/test_pdf_timeouts.py` asserting the timeouts are at least 60 seconds.
+- Updated `docs/telegram_comm.md` and `docs/bot_map.md` to document the new default timeouts.
+- Bumped `src/version.data` to `1.4.1`.

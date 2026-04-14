@@ -69,7 +69,7 @@ Key Message Processing Flow (handle_message)
 4.5 PDF handling:
     - The bot accepts PDF documents sent as attachments. Two processing modes exist:
       - Text PDFs: When the PDF contains machine-selectable text (no OCR required), the text is extracted and appended to the LLM prompt as an explicit block labeled "Referenced PDF (extracted text)".
-        - Security: PDF extraction and page rendering are now performed in isolated worker processes with configurable resource limits and timeouts. Uploaded files are validated for the PDF magic header and are rejected if they exceed the configured maximum size to reduce exposure to crafted PDFs or zip-bomb like inputs.
+        - Security: PDF extraction and page rendering are now performed in isolated worker processes with configurable resource limits and timeouts. By default the extraction and render timeouts are 60 seconds each (`PDF_EXTRACT_MAX_SECONDS` and `PDF_RENDER_MAX_SECONDS`). Uploaded files are validated for the PDF magic header and are rejected if they exceed the configured maximum size to reduce exposure to crafted PDFs or zip-bomb like inputs.
       - Scanned/Locked PDFs: If no extractable text is found, every PDF page is rendered to a high-quality PNG and attached to the LLM message as images. The LLM is instructed to visually inspect the images and answer the user's prompt.
     - Prompt sources for PDFs:
       - If the user uploads a PDF with a caption, the caption is used as the user's prompt and the PDF content is appended.
