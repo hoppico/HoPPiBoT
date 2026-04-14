@@ -63,11 +63,14 @@ update is processed end-to-end).
     timestamped backup (including `bot.py`, the `src/` tree and, when present,
     `docs/` and `tests/`), extracts the uploaded archive into a temporary
     directory for validation, and then moves the new files into place.
-  - As an additional safety step, when the extracted archive contains a
-    test runner at `tests/run_tests.py` the update manager executes it inside
-    the extracted copy and aborts the update if the tests fail. Test output is
-    reported back to the configured admin account so operators can inspect
-    failures before an update is applied.
+  - As an additional safety step, the update manager can execute a
+    test runner at `tests/run_tests.py` if one is present in the extracted
+    archive. To avoid surprise CI runs during simple hot-swaps this
+    preflight test-run is only performed when the admin explicitly
+    requests it (for example by invoking the command as `/update test` or
+    uploading a zip with the caption `/update test`). If the tests fail
+    the update is aborted and the output is reported back to the
+    configured admin account for inspection.
 
 ## Algorithm Flow (high-level)
 

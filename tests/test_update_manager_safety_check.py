@@ -89,7 +89,7 @@ class TestUpdateManagerSafetyCheck(unittest.TestCase):
             os.makedirs(logging_utils.BASE_LOG_DIR, exist_ok=True)
 
             with self.assertRaises(RuntimeError):
-                asyncio.run(update_manager.perform_update(document, context, current_script))
+                asyncio.run(update_manager.perform_update(document, context, current_script, run_tests=True))
 
             # Ensure original script was not overwritten
             with open(current_script, 'r', encoding='utf-8') as f:
@@ -129,7 +129,7 @@ class TestUpdateManagerSafetyCheck(unittest.TestCase):
             logging_utils.BASE_LOG_DIR = os.path.join(tmpdir, 'logs')
             os.makedirs(logging_utils.BASE_LOG_DIR, exist_ok=True)
 
-            backup_filename = asyncio.run(update_manager.perform_update(document, context, current_script))
+            backup_filename = asyncio.run(update_manager.perform_update(document, context, current_script, run_tests=True))
 
             # Confirm update applied
             with open(current_script, 'r', encoding='utf-8') as f:

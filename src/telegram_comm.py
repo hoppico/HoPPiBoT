@@ -203,8 +203,19 @@ async def admin_update(update: Update, context: ContextTypes.DEFAULT_TYPE, curre
     await message.reply_text("📥 Downloading update archive...", parse_mode=ParseMode.HTML)
     log_admin_event("info", "Admin initiated a bot update via /update.")
 
+    # Determine whether the admin requested a preflight test-run by
+    # passing an explicit `test` argument to the command (for example:
+    # `/update test`). When invoked via a caption-based upload the
+    # caption handler will populate `context.args` accordingly so the
+    # same flag is honored.
     try:
-        backup_filename = await update_manager.perform_update(document, context, current_script_path)
+        args = getattr(context, 'args', []) or []
+        run_tests = any(str(a).lower() == 'test' for a in args)
+    except Exception:
+        run_tests = False
+
+    try:
+        backup_filename = await update_manager.perform_update(document, context, current_script_path, run_tests=run_tests)
 
         await message.reply_text(f"✅ Update successful!\n💾 Old script backed up as: <code>{backup_filename}</code>\n\n🔄 Calling /restart command...", parse_mode=ParseMode.HTML)
 
@@ -1230,7 +1241,19 @@ def register_handlers(app, current_script_path: str):
             return
         try:
             cap = getattr(msg, 'caption', '') or ''
-            if cap.strip().split()[0] == '/update' and getattr(msg, 'document', None):
+            parts = cap.strip().split()
+            # If caption begins with `/update` and the message contains a
+            # document, treat it as an invocation of the update flow. If
+            # additional tokens are present (for example `/update test`) we
+            # copy them into `context.args` so the underlying handler can
+            # honor the request (notably `test` to trigger preflight tests).
+            if parts and parts[0] == '/update' and getattr(msg, 'document', None):
+                try:
+                    context.args = parts[1:]
+                except Exception:
+                    # If context doesn't allow assignment for some reason,
+                    # ignore and continue; admin_update will still run.
+                    pass
                 await admin_update(update, context, current_script_path)
         except Exception:
             # Swallow exceptions here to avoid crashing the handler loop;

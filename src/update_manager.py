@@ -19,13 +19,19 @@ from . import config
 from .logging_utils import log_admin_event
 
 
-async def perform_update(document, context, current_script_path: str) -> str:
+async def perform_update(document, context, current_script_path: str, run_tests: bool = False) -> str:
     """Download the provided Telegram `document` and atomically replace the running script.
 
     Steps:
     1. Download to a temporary file inside the script directory.
     2. Move the current script to a timestamped backup filename.
     3. Move the downloaded file into place.
+
+    By default this function will NOT run any test runner found in the
+    extracted archive; callers may opt-in to a preflight test-run by
+    passing `run_tests=True` (for example when the admin invokes
+    `/update test`). This avoids surprising CI-style runs when the
+    admin simply wants to hot-swap code.
 
     Returns the backup filename on success. Raises on error so the caller
     can surface the problem to the admin user.
@@ -75,8 +81,13 @@ async def perform_update(document, context, current_script_path: str) -> str:
         #    inside the extracted tree before we touch the live files.
         #    If the safety-check fails, abort the update and report
         #    the test output to the configured admin (when available).
+        # By default the extracted archive's test runner is not executed
+        # unless the caller explicitly asked for a preflight run (see
+        # `run_tests` parameter). This gives administrators control over
+        # whether an uploaded archive should be verified via tests or
+        # simply installed.
         test_runner = os.path.join(temp_extract_dir, 'tests', 'run_tests.py')
-        if os.path.exists(test_runner):
+        if run_tests and os.path.exists(test_runner):
             try:
                 # Spawn the project's test runner using the same Python
                 # interpreter running this process. Capture combined

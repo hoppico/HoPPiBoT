@@ -12,10 +12,10 @@ Admin Handlers
   - Shows an admin help message and an inline keyboard with common admin actions. Only accessible to `config.ADMIN_USER_ID`.
 - `admin_restart(update, context)`:
   - Initiates a `systemctl restart llmbot` via `subprocess.Popen`. Only accessible to admin. Logs the restart event.
-- `admin_update(update, context, current_script_path)`:
+  - `admin_update(update, context, current_script_path)`:
   - Controller for `/update` — accepts a `.zip` upload (or a reply to one) and delegates to `update_manager.perform_update(...)`. Only accessible to admin. On success, notifies admin and calls `admin_restart`.
   - Note: The update process now also backs up and can replace the `docs/` and `tests/` directories when present, preserving maintenance artifacts and CI test files during updates.
-  - New behavior: the admin may also send the `.zip` file and set its caption to `/update` in the same message. The bot will detect a document message whose caption begins with `/update` and trigger the update flow (this complements the existing reply-based `/update` method).
+  - New behavior: the admin may also send the `.zip` file and set its caption to `/update` (for example `/update test`) in the same message. When invoking `/update test` the handler will perform a preflight test-run using any `tests/run_tests.py` found in the archive; otherwise the archive is validated and installed without running tests. The caption-based upload preserves optional args by copying them into `context.args` so `test` is honored.
 
 - `admin_llmmodel(update, context)`:
   - `/llmmodel <model_name>` — Atomically updates the `LLM_MODEL` entry in the project's `.env` file (one directory above `src/`) to `LLM_MODEL=<model_name>`, verifies the change was written, replies to the admin showing only the updated line, and then triggers a restart via the existing `/restart` flow. Only accessible to `config.ADMIN_USER_ID`.

@@ -37,7 +37,7 @@ class TestAdminUpdateCaption(unittest.TestCase):
         message = DummyMessage(chat_id=user_id, message_id=10, document=doc, caption='/update')
 
         with patch('src.telegram_comm.update_manager.perform_update') as mock_perform:
-            async def fake_perform(document, context, path):
+            async def fake_perform(document, context, path, run_tests=False):
                 return 'backup.zip'
             mock_perform.side_effect = fake_perform
 
