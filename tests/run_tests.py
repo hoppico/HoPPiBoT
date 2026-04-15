@@ -7,6 +7,11 @@ Run from project root with:
 
 The script discovers `test*.py` files in the same folder and prints
 counts for total/passed/failed/skipped tests.
+ 
+ Note: several smaller test modules have been consolidated into
+ combined files (for example `tests/test_update_manager.py`,
+ `tests/test_pdf.py`, and `tests/test_logging.py`) to improve
+ readability and reduce the number of tiny test files.
 """
 import os
 import sys

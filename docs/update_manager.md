@@ -28,5 +28,5 @@ Limitations & Suggestions
 - Disk space: Backing up and extracting large archives requires available disk space; monitor free space before starting the operation.
 
 Testing Notes
-- Unit tests should simulate downloads using a `DummyContext`/`DummyBot` that returns a fake `file` object with a `download_to_drive()` coroutine (see `tests/test_update_manager_zip.py`).
+- Unit tests should simulate downloads using a `DummyContext`/`DummyBot` that returns a fake `file` object with a `download_to_drive()` coroutine (see `tests/test_update_manager.py`).
 - Tests should cover valid archives, missing required entries (`bot.py` or `src/`), and unsafe archives containing `../` entries to verify ZipSlip detection.

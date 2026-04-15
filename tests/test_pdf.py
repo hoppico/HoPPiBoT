@@ -1,3 +1,8 @@
+"""Combined PDF-related tests: handler integration, timeouts and security checks.
+
+This file consolidates tests that exercised PDF handling into one module
+to reduce the number of small test files and improve discoverability.
+"""
 import unittest
 import asyncio
 import tempfile
@@ -9,6 +14,7 @@ from unittest.mock import patch
 import tests  # ensure test stubs are installed
 from src import telegram_comm
 from src import tasks as tasks_module
+from src import pdf_utils
 
 
 class DummyMessage:
@@ -57,6 +63,7 @@ class BotStub:
 
 
 class TestPDFReplyHandling(unittest.TestCase):
+    """Integration-style tests for replying to PDF documents."""
     def setUp(self):
         self.tmpdir = tempfile.mkdtemp()
 
@@ -155,6 +162,39 @@ class TestPDFReplyHandling(unittest.TestCase):
                         self.assertIn('images', last)
                         self.assertEqual(last['images'], [img1, img2])
                         self.assertIn('Attached PDF pages included as images', last['content'])
+
+
+class TestPDFTimeouts(unittest.TestCase):
+    """Unit checks for configured PDF timeout constants."""
+    def test_timeouts_at_least_60_seconds(self):
+        self.assertGreaterEqual(pdf_utils.PDF_EXTRACT_MAX_SECONDS, 60)
+        self.assertGreaterEqual(pdf_utils.PDF_RENDER_MAX_SECONDS, 60)
+
+
+class TestPDFUtilsSecurity(unittest.TestCase):
+    """Security checks for the PDF helper (magic header and size limits)."""
+    def test_magic_header_rejected(self):
+        tmp = tempfile.mkdtemp()
+        p = os.path.join(tmp, 'not_a_pdf.bin')
+        with open(p, 'wb') as f:
+            f.write(b'NOTPDFDATA')
+        with self.assertRaises(ValueError):
+            pdf_utils.extract_text_from_pdf(p)
+
+    def test_oversized_rejected(self):
+        tmp = tempfile.mkdtemp()
+        p = os.path.join(tmp, 'big.pdf')
+        # Create a small PDF-like file but then lower the max allowed size
+        with open(p, 'wb') as f:
+            f.write(b'%PDF-1.4\n' + b'0' * 200)
+        # Force the module to reject small files by overriding the constant
+        orig = pdf_utils.PDF_MAX_BYTES
+        try:
+            pdf_utils.PDF_MAX_BYTES = 10
+            with self.assertRaises(ValueError):
+                pdf_utils.extract_text_from_pdf(p)
+        finally:
+            pdf_utils.PDF_MAX_BYTES = orig
 
 
 if __name__ == '__main__':

@@ -1,5 +1,0 @@
-Take a look to all the unit tests. There are a lot of py. Some of them are testing different functions in the same module. Review all of them, combine some of them in the same py file to reduce the number of files. Insert comments as well to promote the readability of the tests and python files.
-Then update the run_tests.py
-In the src/ files, there might be places where we call tests. Don't forget to update them based on the changes.
-Finally update the documentations in docs/
-versioning (x.y.z): increment z section

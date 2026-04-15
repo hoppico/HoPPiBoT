@@ -1,0 +1,38 @@
+llmbot-0032 - Consolidate unit tests, update runner, bump patch version
+
+Ticket: llmbot-0032
+Description:
+Take a look to all the unit tests. There are a lot of py files. Some of them are testing different functions in the same module. Review all of them, combine some of them in the same py file to reduce the number of files. Insert comments as well to promote the readability of the tests and python files.
+Then update the run_tests.py
+In the src/ files, there might be places where we call tests. Don't forget to update them based on the changes.
+Finally update the documentations in docs/
+versioning (x.y.z): increment z section
+
+
+Work performed (changelog):
+
+- Consolidated related tests into combined modules to reduce file count and
+  improve readability:
+  - Added `tests/test_update_manager.py` (merged: test_update_manager_zip.py,
+    test_update_manager_zip_invalid.py, test_update_manager_safety_check.py).
+  - Added `tests/test_pdf.py` (merged: test_pdf_handling.py,
+    test_pdf_timeouts.py, test_pdf_utils_security.py).
+  - Added `tests/test_logging.py` (merged: test_logging_utils.py,
+    test_logging_exception.py, test_logging_archive.py).
+- Removed the original per-feature test files listed above.
+- Updated `tests/run_tests.py` to include a short note about the consolidated
+  test files (no change to discovery behavior; still uses unittest discovery).
+- Updated documentation references:
+  - `docs/update_manager.md` now points to `tests/test_update_manager.py`.
+  - `docs/logging_utils.md` updated to reference `tests/test_logging.py` and
+    `tests/test_pdf.py` where relevant.
+- Bumped patch version in `src/version.data` from `1.5.4` to `1.5.5`.
+- Created this ticket archive file in `dev/done/` and removed the original
+  todo entry `dev/todo/llmbot-0032.txt`.
+
+Notes / Next steps:
+- I consolidated a subset of the test files grouped by logical module
+  (update_manager, pdf, logging). If you want further consolidation (for
+  example speech or telegram-related tests), I can continue in a follow-up
+  ticket. That would require carefully merging additional setup/stub
+  sequences and re-running the full suite.
