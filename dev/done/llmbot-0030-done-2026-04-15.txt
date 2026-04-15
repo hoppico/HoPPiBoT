@@ -1,0 +1,18 @@
+llmbot-0030 - Concise update test reporting: show failures only
+
+Currently, during the /update test, the bot runs all tests and only applies the update in case there is no error or failure. I want to apply a small change. Instead of showing the result of all tests to the admin, only send the failed one. If all tests are passed, only show the results which the number of tests, and the number of passed.
+In case of failure, only show the user the failed ones, and a summary, including the number of passed, number of errors, number of failed, and total number of tests.
+versioning (x.y.z): increment z section
+
+Changelog:
+- src/update_manager.py: When running the extracted archive's test runner during a preflight `/update test`, the manager now parses the test runner output and sends a concise report to the configured admin:
+  - If the test runner exits with success (`returncode == 0`) a short message is sent: `Ran N tests; Passed: M`.
+  - If the test runner reports failures/errors, the admin receives only the failure/error detail blocks (tracebacks) and a summary: `total`, `passed`, `failures`, `errors`.
+  - The message is HTML-escaped and truncated to a safe length to avoid Telegram limits.
+
+- docs/update_manager.md: Documented the new concise reporting behavior for preflight test runs.
+- src/version.data: Bumped patch version to 1.5.4 and updated the release date.
+
+Notes / Further work:
+- Consider more robust parsing for non-standard test runners (e.g., pytest) if archives may use them.
+- Optionally include a small contextual snippet (first failing test names) to make triage faster.

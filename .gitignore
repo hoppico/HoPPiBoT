@@ -18,6 +18,7 @@ env/
 # Logs / runtime data
 logs/
 *.log
+*.zip
 chats/
 LICENSE - Copy:Zone.Identifier
 

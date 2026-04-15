@@ -1,3 +1,0 @@
-Currently, during the /update test, the bot runs all tests and only applies the update in case there is no error or failure. I want to apply a small change. Instead of showing the result of all tests to the admin, only send the failed one. If all tests are passed, only show the results which the the number of tests, and the number of passed.
-In case of failure, only show the user the failed ones, and a summary, including the number of passed, number of errors, number of failed, and total number of tests.
-versioning (x.y.z): increment z section

@@ -1,2 +1,7 @@
-
+Create a /test admin command. If the admin sends this command, run all the tests and then report to the admin:
+- total number of tests
+- total passed
+- total failed
+- total error
+- the name of the ones failed or error
 versioning (x.y.z): increment z section
