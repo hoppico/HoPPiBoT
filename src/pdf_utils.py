@@ -6,8 +6,8 @@ provides helpers used by the Telegram layer:
 - `extract_text_from_pdf(path) -> (text, has_text)` -- tries to extract
   textual content from the PDF (without OCR) and returns a boolean
   indicating whether meaningful text was found.
-- `render_pdf_pages_to_images(pdf_path, out_dir, zoom=2.0, image_format='png')`
-  -- renders every PDF page to a separate high-quality image and
+- `render_pdf_pages_to_images(pdf_path, out_dir, zoom=1.0, image_format='jpg')`
+    -- renders every PDF page to a separate high-quality image and
   returns a list of generated file paths.
 - `extract_text_from_pdf_inline(...)` and
     `render_pdf_pages_to_images_inline(...)` -- direct variants intended
@@ -147,8 +147,8 @@ def extract_text_from_pdf_inline(pdf_path: str) -> Tuple[str, bool]:
 def render_pdf_pages_to_images_inline(
     pdf_path: str,
     out_dir: str,
-    zoom: float = 2.0,
-    image_format: str = "png",
+    zoom: float = 1.0,
+    image_format: str = "jpg",
 ) -> List[str]:
     """Render PDF pages directly in the current process.
 
@@ -207,7 +207,7 @@ def _render_worker(pdf_path: str, out_dir: str, zoom: float, image_format: str, 
         q.put({"status": "error", "error": str(e), "traceback": traceback.format_exc()})
 
 
-def render_pdf_pages_to_images(pdf_path: str, out_dir: str, zoom: float = 2.0, image_format: str = "png") -> List[str]:
+def render_pdf_pages_to_images(pdf_path: str, out_dir: str, zoom: float = 1.0, image_format: str = "jpg") -> List[str]:
     """Render each PDF page to an image file in an isolated process.
 
     This function validates the PDF file, then spawns a worker process

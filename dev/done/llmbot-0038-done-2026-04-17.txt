@@ -1,0 +1,47 @@
+llmbot-0038 - Include document caption when sending multi-page PDF images
+
+This ticket is about situations when multiple images are generated from a pdf because no text can be extracted from it.
+In these situations, you can inspire from the following code to give all the pages to the llm. Also, the caption, or the replay of the user should be included as the text part of the prompt.
+
+{
+import ollama
+
+response = ollama.chat(
+    model='gemma3',
+    messages=[{
+        'role': 'user',
+        'content': 'Compare these two images.',
+        'images': ['./image1.jpg', './image2.jpg']  # List multiple paths here
+    }]
+)
+print(response.message.content)
+}
+
+Update or create unit tests
+Update documentations as well
+
+versioning (x.y.z): increment z section
+
+---
+Changelog (performed):
+
+- Updated `/home/hoppico/llm_bot/src/telegram_comm.py`:
+  - When a PDF yields no extractable text, the bot now includes the
+    original document caption (when present) in the text prompt and
+    still supplies all rendered page image paths via the `images` list
+    so the LLM can inspect them together.
+
+- Updated tests: `/home/hoppico/llm_bot/tests/test_pdf.py`:
+  - Added assertion that the original document caption is present in
+    the prompt sent to the LLM when page images are used.
+
+- Documentation updates:
+  - `/home/hoppico/llm_bot/docs/telegram_comm.md`: note that the bot
+    includes the original document caption alongside attached page images.
+  - `/home/hoppico/llm_bot/docs/bot_map.md`: documented multi-image
+    behavior and caption-inclusion in the PDF flow.
+
+- Versioning:
+  - Bumped `/home/hoppico/llm_bot/src/version.data` patch version to `1.5.7`.
+
+Ticket moved to dev/done by automated patch on 2026-04-17.

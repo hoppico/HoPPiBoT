@@ -77,7 +77,7 @@ Key Message Processing Flow (handle_message)
       - `HEAVY_TASK_MAX_CONCURRENT` — number of heavy PDF jobs allowed at once. Default: `1` to avoid driving CPU usage to 100%.
     - Two PDF processing modes still exist inside that worker:
       - Text PDFs: When the PDF contains machine-selectable text (no OCR required), the text is extracted and appended to the LLM prompt as an explicit block labeled `Referenced PDF` or `Attached PDF`.
-      - Scanned/Locked PDFs: If no extractable text is found, every PDF page is rendered to a high-quality PNG and attached to the LLM message as images. The LLM is instructed to visually inspect the images and answer the user's prompt.
+      - Scanned/Locked PDFs: If no extractable text is found, every PDF page is rendered to high-quality JPEG (jpg) images (zoom=1.0) and attached to the LLM message as images. The LLM is instructed to visually inspect the images and answer the user's prompt. When images are attached the bot also includes the original document caption (if present) in the text prompt so the LLM sees the caption alongside the images.
     - If a PDF job exceeds the heavy-task timeout, the bot kills the worker process and tells the user the document was dismissed to preserve responsiveness.
     - Prompt sources for PDFs:
       - If the user uploads a PDF with a caption, the caption is used as the user's prompt and the PDF content is appended.

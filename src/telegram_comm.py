@@ -136,8 +136,19 @@ def _run_pdf_analysis_job(job: dict) -> dict:
             content = f"{prompt_text}\n\n{header}"
         current_msg = {"role": "user", "content": content}
     else:
-        images = render_pdf_pages_to_images_inline(job["doc_path"], job["user_dir"], zoom=2.0, image_format='png')
+        images = render_pdf_pages_to_images_inline(job["doc_path"], job["user_dir"], zoom=1.0, image_format='jpg')
+        # Include the user's prompt and, when available, the original
+        # document caption so the LLM sees the caption alongside the images.
+        header = ""
+        document_caption = job.get("document_caption", "") or ""
+        caption_label = job.get("caption_label", "PDF caption")
+        if document_caption:
+            header = f"\n\n--- {attachment_label} (no extractable text) ---\n"
+            header += f"{caption_label}:\n{document_caption}\n\n"
+
         content = prompt_text or job.get("default_image_prompt") or "Please analyze the attached PDF pages."
+        if header:
+            content = f"{content}\n\n{header}"
         content += "\n\n[Attached PDF pages included as images below — please visually inspect each image and answer the user's request.]"
         current_msg = {"role": "user", "content": content, "images": images}
 

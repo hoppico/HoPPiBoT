@@ -140,12 +140,12 @@ class TestPDFReplyHandling(unittest.TestCase):
         bot = BotStub()
 
         # Create dummy image files to be "returned" by the renderer
-        img1 = os.path.join(self.tmpdir, 'p1.png')
-        img2 = os.path.join(self.tmpdir, 'p2.png')
+        img1 = os.path.join(self.tmpdir, 'p1.jpg')
+        img2 = os.path.join(self.tmpdir, 'p2.jpg')
         with open(img1, 'wb') as f:
-            f.write(b'png1')
+            f.write(b'jpg1')
         with open(img2, 'wb') as f:
-            f.write(b'png2')
+            f.write(b'jpg2')
 
         def immediate_low_priority(fn, *a, timeout=None, niceness=None, on_done=None, on_error=None, on_timeout=None):
             res = fn(*a)
@@ -171,6 +171,8 @@ class TestPDFReplyHandling(unittest.TestCase):
                         self.assertIn('images', last)
                         self.assertEqual(last['images'], [img1, img2])
                         self.assertIn('Attached PDF pages included as images', last['content'])
+                        # The original document caption should be included in the prompt
+                        self.assertIn(doc.caption, last['content'])
 
     def test_pdf_timeout_notifies_user(self):
         user_id = 2121

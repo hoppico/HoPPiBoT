@@ -148,6 +148,9 @@ flowchart TD
 - PDF uploads are handled differently: the bot logs the heavy-task start,
   runs the entire PDF pipeline in a low-priority subprocess, and logs the
   total duration or timeout when the work completes.
+  When scanned PDFs produce page images the bot includes the original
+  document caption (if present) in the text prompt and passes all page
+  images together as a list so the LLM can inspect or compare pages.
 - The in-memory conversation buffer `user_conversations` is capped to the
   most recent 10 entries to limit prompt size.
 - HTML sanitization is applied for local engines to avoid Telegram parse
