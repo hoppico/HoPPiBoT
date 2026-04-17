@@ -45,24 +45,34 @@ update is processed end-to-end).
 - `src/pdf_utils.py` — PDF processing helpers.
   - `extract_text_from_pdf(path) -> (text, has_text)` and
     `render_pdf_pages_to_images(pdf_path, out_dir, ...)`.
-  - Uses PyMuPDF (fitz) when available. Default timeouts for extraction and
-    rendering are 60 seconds each (configurable via
-    `PDF_EXTRACT_MAX_SECONDS` and `PDF_RENDER_MAX_SECONDS`).
+  - Also exposes `extract_text_from_pdf_inline(...)` and
+    `render_pdf_pages_to_images_inline(...)` for callers that already run
+    inside a dedicated worker process and therefore must avoid nested PDF
+    subprocesses.
+  - Uses PyMuPDF (fitz) when available. The standalone extraction and render
+    wrappers keep their 60-second helper timeouts (`PDF_EXTRACT_MAX_SECONDS`
+    and `PDF_RENDER_MAX_SECONDS`), while Telegram-triggered PDF analysis is
+    governed by the heavy-task queue timeout.
 
 - `src/docx_utils.py` — DOCX helpers.
   - `extract_text_from_docx(path) -> (text, has_text)` using `python-docx`.
   - `extract_images_from_docx(path, out_dir)` to extract `word/media/` files.
 
 - `src/html_utils.py` — Defensive HTML sanitization.
- - `src/tasks.py` — Background task queue wrapper.
-   - Small helper that offloads CPU- or I/O-heavy synchronous work
-     (for example PDF rendering, OCR, and TTS synthesis) to a
-     configurable executor so the Telegram handlers remain
-     responsive. Exposes a `submit(fn, *args, on_done=...)` API used by
-     `src/telegram_comm.py` to enqueue work and notify users when the
-     response is ready.
   - `sanitize_for_telegram_html(text)` ensures only Telegram-supported tags
     are kept and balances unclosed tags to avoid Telegram `BadRequest`.
+
+- `src/tasks.py` — Background task queue wrapper.
+  - `submit(fn, *args, on_done=...)` offloads blocking synchronous work
+    (for example TTS synthesis) to the configured executor.
+  - `submit_low_priority_process(fn, *args, ...)` runs especially heavy user
+    work inside a dedicated low-priority subprocess with a hard timeout and a
+    small supervisor queue. This is the path used for PDF analysis so the bot
+    keeps answering other users and admin commands while a document is being
+    processed.
+  - Heavy-task tuning is controlled with `HEAVY_TASK_MAX_SECONDS`
+    (default `120`), `HEAVY_TASK_NICENESS` (default `15`) and
+    `HEAVY_TASK_MAX_CONCURRENT` (default `1`).
 
 - `src/logging_utils.py` — Logging and per-user storage management.
   - `admin_log` now also reports configured `LLM_MODEL` and `OLLAMA_ACCOUNT` read from the project's `.env` file to aid quick admin inspection.
@@ -99,8 +109,9 @@ flowchart TD
     Handle -->|voice| Voice[Download voice -> transcribe via speech -> user_message]
     Handle -->|.ogg (document)| Ogg[Download .ogg -> transcribe -> user_message]
     Handle -->|document (pdf/docx)| Doc[Download -> PDF/DOCX processing]
-    Doc -->|pdf has text| PdfText[extract_text_from_pdf -> include text]
-    Doc -->|pdf scanned| PdfImages[render_pdf_pages_to_images -> attach images]
+    Doc -->|pdf| PdfQueue[Queue low-priority PDF worker]
+    PdfQueue -->|pdf has text| PdfText[extract_text_from_pdf_inline -> include text]
+    PdfQueue -->|pdf scanned| PdfImages[render_pdf_pages_to_images_inline -> attach images]
     Doc -->|docx text| DocxText[extract_text_from_docx -> include text]
     Doc -->|docx images| DocxImages[extract_images_from_docx -> attach images]
     Handle -->|unknown document| Unknown[Reply: unknown file format -> RETURN]
@@ -134,6 +145,9 @@ flowchart TD
 - Transcription (voice/.ogg) is synchronous inside the handler but uses
   the configured `speech` backend which may raise; failures are reported
   to the user and logged for admins.
+- PDF uploads are handled differently: the bot logs the heavy-task start,
+  runs the entire PDF pipeline in a low-priority subprocess, and logs the
+  total duration or timeout when the work completes.
 - The in-memory conversation buffer `user_conversations` is capped to the
   most recent 10 entries to limit prompt size.
 - HTML sanitization is applied for local engines to avoid Telegram parse

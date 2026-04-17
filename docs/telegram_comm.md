@@ -68,10 +68,17 @@ Key Message Processing Flow (handle_message)
    - If `message.photo`, download the largest version (last in `message.photo` array) and store it in the user's folder. Call `enforce_folder_size_limit(user_dir)` after the download.
    - If no caption/text was provided, set `user_message = "Please describe this image in detail."` so the LLM knows to comment on it.
 4.5 PDF handling:
-    - The bot accepts PDF documents sent as attachments. Two processing modes exist:
-      - Text PDFs: When the PDF contains machine-selectable text (no OCR required), the text is extracted and appended to the LLM prompt as an explicit block labeled "Referenced PDF (extracted text)".
-        - Security: PDF extraction and page rendering are now performed in isolated worker processes with configurable resource limits and timeouts. By default the extraction and render timeouts are 60 seconds each (`PDF_EXTRACT_MAX_SECONDS` and `PDF_RENDER_MAX_SECONDS`). Uploaded files are validated for the PDF magic header and are rejected if they exceed the configured maximum size to reduce exposure to crafted PDFs or zip-bomb like inputs.
+    - The bot accepts PDF documents sent as attachments.
+    - All Telegram-triggered PDF work now runs behind `tasks.submit_low_priority_process(...)` so the main handler does not block while probing or rendering the document.
+    - Before queueing PDF work, the bot logs that a heavy task has started. When the work completes, fails, or times out, it logs the total duration.
+    - The low-priority subprocess queue is tuned with environment variables:
+      - `HEAVY_TASK_MAX_SECONDS` — end-to-end wall-clock timeout for a PDF job. Default: `120` seconds.
+      - `HEAVY_TASK_NICENESS` — positive nice increment applied to the PDF worker process so regular bot work keeps scheduler priority. Default: `15`.
+      - `HEAVY_TASK_MAX_CONCURRENT` — number of heavy PDF jobs allowed at once. Default: `1` to avoid driving CPU usage to 100%.
+    - Two PDF processing modes still exist inside that worker:
+      - Text PDFs: When the PDF contains machine-selectable text (no OCR required), the text is extracted and appended to the LLM prompt as an explicit block labeled `Referenced PDF` or `Attached PDF`.
       - Scanned/Locked PDFs: If no extractable text is found, every PDF page is rendered to a high-quality PNG and attached to the LLM message as images. The LLM is instructed to visually inspect the images and answer the user's prompt.
+    - If a PDF job exceeds the heavy-task timeout, the bot kills the worker process and tells the user the document was dismissed to preserve responsiveness.
     - Prompt sources for PDFs:
       - If the user uploads a PDF with a caption, the caption is used as the user's prompt and the PDF content is appended.
       - If the user replies to a previous message that contains a PDF (i.e., uploads a PDF and then sends a follow-up reply asking a question), the reply text is used as the primary prompt and the referenced PDF is downloaded and appended (either as extracted text or images).
@@ -129,4 +136,5 @@ Testing Recommendations
 
 Maintenance Tips
 - Keep heavy blocking work outside of handlers (or push to background workers) to avoid long-running handler tasks blocking other updates.
+- Route future CPU-heavy user features through the same low-priority subprocess queue pattern used for PDFs if they can monopolize the event loop or CPU.
 - When changing the `system` prompt rules or permitted HTML tags, update tests that assert that the bot falls back gracefully on HTML parse errors.

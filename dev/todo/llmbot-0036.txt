@@ -1,2 +1,5 @@
+I have this error in the logs. Find a solution for it.
+[2026-04-15 18:38:44] [WARNING] HTML Parse Error for user 8226555693: Message is too long. Falling back to raw text.
+[2026-04-15 18:38:44] [ERROR] Ollama connection/inference error: Message is too long
 
 versioning (x.y.z): increment z section

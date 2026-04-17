@@ -1,7 +1,7 @@
 """PDF utilities: text extraction and page->image rendering.
 
 This module uses PyMuPDF (imported as `fitz`) when available. It
-provides two small helpers used by the Telegram layer:
+provides helpers used by the Telegram layer:
 
 - `extract_text_from_pdf(path) -> (text, has_text)` -- tries to extract
   textual content from the PDF (without OCR) and returns a boolean
@@ -9,6 +9,9 @@ provides two small helpers used by the Telegram layer:
 - `render_pdf_pages_to_images(pdf_path, out_dir, zoom=2.0, image_format='png')`
   -- renders every PDF page to a separate high-quality image and
   returns a list of generated file paths.
+- `extract_text_from_pdf_inline(...)` and
+    `render_pdf_pages_to_images_inline(...)` -- direct variants intended
+    for callers that already execute inside an isolated worker process.
 
 If `PyMuPDF` is not installed the functions raise ImportError so callers
 can surface a helpful message to operators.
@@ -18,6 +21,7 @@ from __future__ import annotations
 import os
 import datetime
 import logging
+import traceback
 from typing import List, Tuple
 import multiprocessing
 
@@ -65,7 +69,7 @@ def _validate_pdf_file(pdf_path: str) -> None:
         raise ValueError("File does not appear to be a PDF (missing %PDF- header)")
 
 
-def _set_resource_limits(max_mem_bytes: int, cpu_seconds: int = 10) -> None:
+def _set_resource_limits(max_mem_bytes: int | None, cpu_seconds: int | None = 10) -> None:
     """Apply POSIX resource limits in a child process (best-effort).
 
     If `resource` is not available the call is silently ignored so the
@@ -74,37 +78,96 @@ def _set_resource_limits(max_mem_bytes: int, cpu_seconds: int = 10) -> None:
     try:
         import resource
 
-        # Set maximum address space (virtual memory)
-        soft, hard = max_mem_bytes, max_mem_bytes
-        resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
+        if max_mem_bytes is not None:
+            # Set maximum address space (virtual memory)
+            soft, hard = max_mem_bytes, max_mem_bytes
+            resource.setrlimit(resource.RLIMIT_AS, (soft, hard))
 
-        # Limit CPU time to avoid runaway renders
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
+        if cpu_seconds is not None:
+            # Limit CPU time to avoid runaway renders
+            resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds, cpu_seconds))
     except Exception:
         # If resource isn't available or the limits fail, continue without
         # crashing — this is a best-effort hardening step.
         pass
 
 
-def _extract_worker(pdf_path: str, q: multiprocessing.Queue) -> None:
-    """Worker executed in a separate process to extract text safely."""
-    try:
-        _set_resource_limits(PDF_EXTRACT_MAX_MEM, cpu_seconds=PDF_EXTRACT_MAX_SECONDS)
-        _ensure_fitz()
+def _extract_text_core(pdf_path: str) -> Tuple[str, bool]:
+    _ensure_fitz()
 
-        doc = fitz.open(pdf_path)
+    doc = fitz.open(pdf_path)
+    try:
         pages = []
         for page in doc:
             try:
                 pages.append(page.get_text("text") or "")
             except Exception:
-                logging.exception("Failed to extract text from a PDF page inside worker: %s", pdf_path)
-        doc.close()
+                logging.exception("Failed to extract text from a PDF page: %s", pdf_path)
+
         full_text = "\n\n".join(pages).strip()
         has_text = len(full_text) > 50
+        return full_text, has_text
+    finally:
+        doc.close()
+
+
+def _render_pages_core(pdf_path: str, out_dir: str, zoom: float, image_format: str) -> List[str]:
+    _ensure_fitz()
+
+    if not os.path.isdir(out_dir):
+        os.makedirs(out_dir, exist_ok=True)
+
+    doc = fitz.open(pdf_path)
+    try:
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        out_paths: List[str] = []
+        for i, page in enumerate(doc, start=1):
+            mat = fitz.Matrix(zoom, zoom)
+            pix = page.get_pixmap(matrix=mat, alpha=False)
+            filename = f"pdf_{timestamp}_page_{i}.{image_format}"
+            out_path = os.path.join(out_dir, filename)
+            pix.save(out_path)
+            out_paths.append(out_path)
+        return out_paths
+    finally:
+        doc.close()
+
+
+def extract_text_from_pdf_inline(pdf_path: str) -> Tuple[str, bool]:
+    """Extract PDF text directly in the current process.
+
+    Use this only when the caller already runs inside a separate, controlled
+    worker process. The public `extract_text_from_pdf` helper remains the
+    safer default for synchronous callers because it spawns its own worker.
+    """
+    _validate_pdf_file(pdf_path)
+    return _extract_text_core(pdf_path)
+
+
+def render_pdf_pages_to_images_inline(
+    pdf_path: str,
+    out_dir: str,
+    zoom: float = 2.0,
+    image_format: str = "png",
+) -> List[str]:
+    """Render PDF pages directly in the current process.
+
+    This variant is intended for code that already executes inside an
+    isolated worker process with its own timeout and scheduling policy.
+    """
+    _validate_pdf_file(pdf_path)
+    return _render_pages_core(pdf_path, out_dir, zoom, image_format)
+
+
+def _extract_worker(pdf_path: str, q: multiprocessing.Queue) -> None:
+    """Worker executed in a separate process to extract text safely."""
+    try:
+        _set_resource_limits(PDF_EXTRACT_MAX_MEM, cpu_seconds=PDF_EXTRACT_MAX_SECONDS)
+        full_text, has_text = _extract_text_core(pdf_path)
         q.put({"status": "ok", "text": full_text, "has_text": has_text})
     except Exception as e:
-        q.put({"status": "error", "error": str(e)})
+        logging.exception("Extract worker failed for %s: %s", pdf_path, e)
+        q.put({"status": "error", "error": str(e), "traceback": traceback.format_exc()})
 
 
 def extract_text_from_pdf(pdf_path: str) -> Tuple[str, bool]:
@@ -137,26 +200,11 @@ def _render_worker(pdf_path: str, out_dir: str, zoom: float, image_format: str, 
     """Worker executed in a separate process to render PDF pages into images."""
     try:
         _set_resource_limits(PDF_RENDER_MAX_MEM, cpu_seconds=PDF_RENDER_MAX_SECONDS)
-        _ensure_fitz()
-
-        if not os.path.isdir(out_dir):
-            os.makedirs(out_dir, exist_ok=True)
-
-        doc = fitz.open(pdf_path)
-        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        out_paths: List[str] = []
-        for i, page in enumerate(doc, start=1):
-            mat = fitz.Matrix(zoom, zoom)
-            pix = page.get_pixmap(matrix=mat, alpha=False)
-            filename = f"pdf_{timestamp}_page_{i}.{image_format}"
-            out_path = os.path.join(out_dir, filename)
-            pix.save(out_path)
-            out_paths.append(out_path)
-        doc.close()
+        out_paths = _render_pages_core(pdf_path, out_dir, zoom, image_format)
         q.put({"status": "ok", "paths": out_paths})
     except Exception as e:
         logging.exception("Render worker failed for %s: %s", pdf_path, e)
-        q.put({"status": "error", "error": str(e)})
+        q.put({"status": "error", "error": str(e), "traceback": traceback.format_exc()})
 
 
 def render_pdf_pages_to_images(pdf_path: str, out_dir: str, zoom: float = 2.0, image_format: str = "png") -> List[str]:

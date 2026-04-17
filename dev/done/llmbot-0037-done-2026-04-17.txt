@@ -1,0 +1,19 @@
+llmbot-0037 - Move PDF analysis into a low-priority timed subprocess queue
+
+Original ticket:
+Today, I gave a pdf to the bot in order to understand it. After that, the bot got disabled. I think it was because the CPU got so busy, and the process stuck.
+The bot was not responding even to admin commands.
+To avoid these situations, for heavy tasks such as PDF related tasks, do the following:
+1- before doing anything, write in the log about the heavy task.
+2- create a separate process, with give it a limited time to do it, for example max 2 minutes. if it exceeded the max, kill the process, and inform the user that the process was heavier than the bot performance, so it was dismissed. Note: the created process should not stop the bot to respond to other users, OR to admin. Admin command must always be responded with the highest priority.
+3- Avoid making the CPU 100% busy, because the bot must respond to other users. So, assign a low priority to the user heavy tasks.
+4- after the heavy task is done, log the duration.
+
+versioning (x.y.z): increment z section
+
+Changelog:
+- Added a dedicated low-priority heavy-task subprocess runner in `src/tasks.py` with a hard timeout, best-effort niceness lowering, and a concurrency cap.
+- Moved all Telegram PDF analysis in `src/telegram_comm.py` behind that subprocess queue so the handler no longer blocks on the initial PDF text-extraction probe.
+- Added explicit heavy-task start, completion, failure, and timeout logging, plus a user-facing timeout message when a PDF is dismissed for responsiveness.
+- Added inline PDF helper variants in `src/pdf_utils.py` so queued PDF workers do not create nested subprocesses while extracting text or rendering pages.
+- Updated PDF and temporary-message tests, added subprocess-runner tests, updated maintainer docs, and bumped `src/version.data` to `1.5.6` on `2026-04-17`.
