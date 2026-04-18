@@ -1,8 +1,10 @@
-Create a /test admin command. If the admin sends this command, run all the unit tests and then report to the admin:
+Create a '/test' admin command. If the admin sends this command, run all the unit tests and then report to the admin:
 - total number of tests
 - total number of passed
 - total number of failed
 - total number of error
 - It should only list only the name of the tests which failed or had error, at the end.
+
+As an inspiration, you can see the code for '/update test', and then only call the test part for the newadmin '/test' command.
 
 versioning (x.y.z): increment z section

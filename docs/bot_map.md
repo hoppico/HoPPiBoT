@@ -186,6 +186,8 @@ flowchart TD
   increment is appropriate based on the importance of the ticket. Update
   the release date in `src/version.data` accordingly.
 
+- Current release: `1.5.9` (patched 2026-04-18) — test update for llmbot-0035.
+
 
 ---
 

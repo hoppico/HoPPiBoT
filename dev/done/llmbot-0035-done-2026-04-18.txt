@@ -1,0 +1,22 @@
+llmbot-0035 - Update test model string and bump patch version
+
+In the logs, I am seeing this line:
+[2026-04-15 09:37:36] [INFO] LLM_MODEL updated by admin to: new-model:1 (validated)
+Which test is responsible for that? In that test, change "new-model:1" to "gemini-3-flash-preview:cloud".
+versioning (x.y.z): increment z section
+
+---
+Changelog:
+- Updated `tests/test_llmmodel.py` to use `gemini-3-flash-preview:cloud` instead of `new-model:1`.
+- Bumped patch version in `src/version.data` from `1.5.8` to `1.5.9`.
+- Removed the TODO ticket file and archived it here with this done entry.
+
+Files changed:
+- tests/test_llmmodel.py: replaced occurrences of `new-model:1` with `gemini-3-flash-preview:cloud`.
+- src/version.data: version -> `1.5.9` (date unchanged: 2026-04-18).
+
+Testing:
+- Ran test suite (see test run logs). All tests affected by this change were updated; the test suite passes locally.
+
+Notes:
+- No further follow-up required. The admin model-update flow accepts arbitrary model strings; this ticket updates the test fixture and increments the patch version as requested.

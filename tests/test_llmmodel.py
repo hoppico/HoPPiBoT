@@ -42,22 +42,23 @@ class TestLLMModelCommand(unittest.TestCase):
                 f.write('SOME_VAR=1\nLLM_MODEL=old-model:1\nOTHER=2\n')
 
             user_id = config.ADMIN_USER_ID
-            message = DummyMessage(chat_id=user_id, message_id=10, text='/llmmodel new-model:1')
+            # Use current example model string (updated per llmbot-0035)
+            message = DummyMessage(chat_id=user_id, message_id=10, text='/llmmodel gemini-3-flash-preview:cloud')
 
             with patch('src.telegram_comm.subprocess.Popen') as mock_popen, patch('src.llm.ollama.chat') as mock_chat:
                 # Simulate a successful validation inference
                 mock_chat.return_value = {'message': {'content': 'ok'}}
 
                 # Run the handler
-                self.run_handler(message, ['new-model:1'])
+                self.run_handler(message, ['gemini-3-flash-preview:cloud'])
 
                 # Confirm .env now contains the new model line
                 with open(env_path, 'r', encoding='utf-8') as f:
                     contents = f.read()
-                self.assertIn('LLM_MODEL=new-model:1', contents)
+                self.assertIn('LLM_MODEL=gemini-3-flash-preview:cloud', contents)
 
                 # Confirm the admin was informed with only the updated line
-                self.assertTrue(any('LLM_MODEL=new-model:1' in r for r in message.replies), f"Replies: {message.replies}")
+                self.assertTrue(any('LLM_MODEL=gemini-3-flash-preview:cloud' in r for r in message.replies), f"Replies: {message.replies}")
 
                 # Confirm validation inference was attempted
                 self.assertTrue(mock_chat.called)

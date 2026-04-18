@@ -1,4 +1,0 @@
-In the logs, I am seeing this line:
-[2026-04-15 09:37:36] [INFO] LLM_MODEL updated by admin to: new-model:1 (validated)
-Which test is responsible for that? In that test, change "new-model:1" to "gemini-3-flash-preview:cloud".
-versioning (x.y.z): increment z section

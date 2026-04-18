@@ -1,11 +1,8 @@
-In the system logs of the bot, I am seeing these warnings and error:
-[2026-04-15 09:37:36] [WARNING] OLLAMA_ACCOUNT=alternative but alternative client unavailable; falling back to ollama.chat()
-[2026-04-15 09:37:36] [WARNING] OLLAMA_ACCOUNT=alternative but alternative client unavailable; falling back to ollama.chat()
-[2026-04-15 09:37:36] [WARNING] OLLAMA_ACCOUNT=alternative but alternative client unavailable; falling back to ollama.chat()
-[2026-04-15 09:37:36] [WARNING] OLLAMA_ACCOUNT=alternative but alternative client unavailable; falling back to ollama.chat()
-[2026-04-15 09:37:36] [ERROR] Ollama connection/inference error: boom
-[2026-04-15 09:37:36] [WARNING] OLLAMA_ACCOUNT=alternative but alternative client unavailable; falling back to ollama.chat()
-Please investigate why it is happening? Is it because of a test? or the main code in src? Solve it because we have defined routine for it. If you have any doubt, ask me to let you know in details.
-After applying the changes, update the corresponding unit tests.
-Update the documentations.
+Create a deploy python file (deploy.py), individual python file. When I call it, it should create a zip file, called update.zip and insert it in the current bot directory. This zip file should contain:
+- bot.py
+- src/
+- docs/
+- tests/
+
+
 versioning (x.y.z): increment z section
