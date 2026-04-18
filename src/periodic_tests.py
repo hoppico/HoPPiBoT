@@ -140,7 +140,8 @@ async def process_test_result(returncode: int, output_text: str, job=None) -> No
 async def periodic_test_job(job) -> None:
     """JobQueue callback that runs the tests and processes the result.
 
-    Intended to be scheduled with `app.job_queue.run_repeating(periodic_test_job, interval_seconds)`.
+    Intended to be scheduled with the application's `JobQueue` (for example
+    via `run_daily` at fixed times or `run_repeating`).
     """
     rc, out = await run_tests_once()
     await process_test_result(rc, out, job=job)

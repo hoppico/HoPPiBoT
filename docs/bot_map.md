@@ -176,9 +176,10 @@ flowchart TD
 
 - To change the periodic health/test checks: see `src/periodic_tests.py` and
   the scheduling hook in `src/telegram_comm.py::register_handlers`. The bot
-  schedules `periodic_test_job` via the application's `JobQueue` (every 12
-  hours by default) which runs `tests/run_tests.py` and reports failures to the
-  configured admin account. Adjust interval or disable scheduling in
+  schedules `periodic_test_job` via the application's `JobQueue` to run
+  daily at 10:00 and 22:00 local time (with an initial run shortly after
+  startup). The job runs `tests/run_tests.py` and reports failures to the
+  configured admin account. Adjust schedule or disable scheduling in
   `register_handlers` if different behavior is desired.
 
 ## Versioning

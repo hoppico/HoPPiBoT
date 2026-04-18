@@ -1791,17 +1791,31 @@ def register_handlers(app, current_script_path: str):
         handle_message
     ))
 
-    # Schedule periodic unit-test runs (every 12 hours) so administrators
-    # can be alerted proactively about breaking changes in deployed
-    # environments. We only schedule this when the Application exposes a
-    # `job_queue` (the real bot runtime). In test or stubbed environments
-    # the scheduling is skipped to avoid side effects.
+    # Schedule periodic unit-test runs at 10:00 and 22:00 local time so
+    # administrators receive proactive alerts about breaking changes.
+    # Scheduling only occurs when the Application exposes a `job_queue`
+    # (the real bot runtime). In test or stubbed environments the
+    # scheduling is skipped to avoid side effects.
     try:
         if hasattr(app, 'job_queue') and getattr(app, 'job_queue') is not None:
-            # Run first check shortly after startup so we get an early signal
-            # if something is wrong, then every 12 hours thereafter.
-            app.job_queue.run_repeating(periodic_test_job, interval=12 * 3600, first=60)
-            log_admin_event("info", "Scheduled periodic test-run every 12 hours.")
+            # Use run_daily to schedule at fixed local times (10:00 and 22:00).
+            morning = datetime.time(hour=10, minute=0, second=0)
+            evening = datetime.time(hour=22, minute=0, second=0)
+            app.job_queue.run_daily(periodic_test_job, time=morning)
+            app.job_queue.run_daily(periodic_test_job, time=evening)
+            # Also run an initial quick check shortly after startup to
+            # surface early failures (best-effort across JobQueue versions).
+            try:
+                app.job_queue.run_once(periodic_test_job, when=60)
+            except Exception:
+                try:
+                    app.job_queue.run_once(periodic_test_job, 60)
+                except Exception:
+                    # If scheduling the one-off run fails we still continue;
+                    # the daily schedule is the primary requirement.
+                    pass
+
+            log_admin_event("info", "Scheduled periodic test-run daily at 10:00 and 22:00 (localtime).")
         else:
             log_admin_event("info", "JobQueue unavailable; periodic test-run not scheduled.")
     except Exception as e:
