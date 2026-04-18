@@ -1,3 +1,0 @@
-During the update process, all the old contents of the directories which already exist in the zip file, must be deleted. And then the content of the zip file should be extracted in those directories.
-
-versioning (x.y.z): increment z section

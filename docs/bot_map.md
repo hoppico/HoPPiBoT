@@ -90,6 +90,7 @@ update is processed end-to-end).
     timestamped backup (including `bot.py`, the `src/` tree and, when present,
     `docs/` and `tests/`), extracts the uploaded archive into a temporary
     directory for validation, and then moves the new files into place.
+    - New behavior: when a top-level directory (for example `src/`, `docs/`, or `tests/`) is present in the uploaded archive the update manager will remove the existing directory contents before installing the archive's files. A backup is created first so rollback remains possible.
   - As an additional safety step, the update manager can execute a
     test runner at `tests/run_tests.py` if one is present in the extracted
     archive. To avoid surprise CI runs during simple hot-swaps this

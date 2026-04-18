@@ -268,6 +268,25 @@ async def perform_update(document, context, current_script_path: str, run_tests:
                 _add_tree(tests_dir)
 
         # Install extracted files
+
+        # Determine which top-level directories were included in the
+        # uploaded archive. For any of those directories that already
+        # exist in the current project layout we remove the old
+        # contents before installing the new files. This ensures
+        # leftover files from previous versions do not persist after
+        # an update when the archive replaces an entire directory
+        # (for example: `src/`, `docs/`, `tests/`). The backup above
+        # preserves the previous state so we can rollback if needed.
+        top_dirs_in_archive = set()
+        try:
+            for member in members:
+                if '/' in member:
+                    top = member.split('/', 1)[0]
+                    if top:
+                        top_dirs_in_archive.add(top)
+        except Exception:
+            top_dirs_in_archive = set()
+
         pre_update_files = set()
         for root, _, files in os.walk(script_dir):
             for f in files:
@@ -276,6 +295,24 @@ async def perform_update(document, context, current_script_path: str, run_tests:
                 if rel.startswith(os.path.basename(older_dir)):
                     continue
                 pre_update_files.add(rel)
+
+        # Remove existing top-level directories that are present in
+        # the archive (skip the `Older_versions` backup folder).
+        for top in sorted(top_dirs_in_archive):
+            try:
+                if top == os.path.basename(older_dir):
+                    # Never delete the backup directory
+                    continue
+                target = os.path.join(script_dir, top)
+                if os.path.exists(target) and os.path.isdir(target):
+                    # Remove the entire directory tree so the archive's
+                    # contents can be installed cleanly in its place.
+                    shutil.rmtree(target)
+                    log_admin_event('info', f'Removed existing directory during update: {target}')
+            except Exception as e:
+                # Non-fatal: log and continue; installation may still
+                # proceed and overwrite individual files.
+                log_admin_event('warning', f'Failed to remove directory {top} during update: {e}')
 
         moved_files = []
         new_files = set()

@@ -14,6 +14,12 @@ Public Functions
       - If all tests pass the bot sends a short summary (number of tests run and passed).
       - If there are failures or errors the bot sends the failing test names and their associated detail blocks (for example the `FAIL:`/`ERROR:` headers and any following traceback) along with a concise summary (total, passed, failures, errors). Messages are HTML-escaped and truncated to a safe length to avoid Telegram limits. This reduces noise and helps admins focus on the failing tests.
   - Cleans up temporary files and returns the backup filename on success.
+  - Before installing the extracted files the manager now removes the
+    existing contents of any top-level directories present in the
+    uploaded archive (for example `src/`, `docs/`, `tests/`). This
+    prevents old files from lingering when an archive replaces an
+    entire directory tree. A timestamped backup is created prior to
+    performing these removals so rollback remains possible on failure.
 
 Design Rationale & Safety
 - ZIP-only updates: The project now accepts only `.zip` archives for updates. This makes it simple to replace multiple files atomically and to ensure the running layout (`bot.py` + `src/`) is replaced consistently.

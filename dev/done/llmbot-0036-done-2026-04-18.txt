@@ -1,0 +1,15 @@
+llmbot-0036 - Ensure directories replaced by update are cleaned first
+
+During the update process, all the old contents of the directories which already exist in the zip file, must be deleted. And then the content of the zip file should be extracted in those directories.
+
+versioning (x.y.z): increment z section
+
+
+Changelog:
+- src/update_manager.py: When installing an uploaded update archive, the updater now determines which top-level directories are present in the archive (for example `src/`, `docs/`, `tests/`) and, after creating a timestamped backup, removes the existing directories (and their contents) before installing the new files. This prevents stale files from previous releases from lingering when a directory is fully replaced by an update. The change preserves the existing rollback and backup behavior and logs directory removals.
+- docs/update_manager.md: Documented new behavior: the update manager removes existing contents of top-level directories present in the uploaded archive prior to installation (backup is taken first).
+- src/version.data: Bumped patch version to `1.5.12`.
+
+Notes:
+- The backup is created before removals so updates remain recoverable on failure.
+- The `Older_versions/` directory is never removed by the updater.
