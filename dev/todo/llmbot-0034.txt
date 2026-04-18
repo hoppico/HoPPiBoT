@@ -1,8 +1,0 @@
-Create a deploy python file (deploy.py), individual python file. When I call it, it should create a zip file, called update.zip and insert it in the current bot directory. This zip file should contain:
-- bot.py
-- src/
-- docs/
-- tests/
-
-
-versioning (x.y.z): increment z section

@@ -10,6 +10,10 @@ update is processed end-to-end).
   - Reads environment variables, creates `tavily` and `groq_client` instances,
     exposes constants like `BASE_CHAT_DIR`, `ADMIN_USER_ID`, `LLM_MODEL`, and `OLLAMA_ACCOUNT` (and `LLM_ENGINE` for engine selection).
 
+- `deploy.py` — Small helper script to package the repository's deployable
+  files into `update.zip`. By default the script includes `bot.py`, `src/`,
+  `docs/` and `tests/` (preserves relative paths inside the archive).
+
 - `src/telegram_comm.py` — Telegram integration and message handling.
   - Registers CommandHandlers, CallbackQueryHandlers and a single
     MessageHandler (`handle_message`).
@@ -187,6 +191,7 @@ flowchart TD
   the release date in `src/version.data` accordingly.
 
 - Current release: `1.5.9` (patched 2026-04-18) — test update for llmbot-0035.
+ - Current release: `1.5.10` (patched 2026-04-18) — added `deploy.py` for llmbot-0034.
 
 
 ---

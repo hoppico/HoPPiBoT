@@ -1,0 +1,35 @@
+llmbot-0034 - Create `deploy.py` to package update.zip
+
+Create a deploy python file (deploy.py), individual python file. When I call it,
+it should create a zip file, called update.zip and insert it in the current bot
+directory. This zip file should contain:
+- bot.py
+- src/
+- docs/
+- tests/
+
+versioning (x.y.z): increment z section
+
+----- Original ticket content -----
+Create a deploy python file (deploy.py), individual python file. When I call it, it should create a zip file, called update.zip and insert it in the current bot directory. This zip file should contain:
+- bot.py
+- src/
+- docs/
+- tests/
+
+versioning (x.y.z): increment z section
+
+----- Changelog -----
+- Added `deploy.py` at project root. The script exposes `create_update_zip()` and
+  a small CLI (`python3 deploy.py`) that packages `bot.py`, `src/`, `docs/`, and
+  `tests/` into `update.zip` (placed next to the script). It skips missing
+  top-level paths and logs a warning.
+- Bumped `src/version.data` from `1.5.9` to `1.5.10` per ticket instruction.
+- Added unit test `tests/test_deploy.py` which verifies `update.zip` is created
+  and contains `bot.py`, `src/`, `docs/`, and `tests/` entries. The test also
+  cleans up the generated `update.zip` file.
+- Updated `docs/bot_map.md` to document `deploy.py` and to reflect the new
+  repository release `1.5.10`.
+
+No further work required. The ticket is considered completed and moved to
+`dev/done` with this entry.
