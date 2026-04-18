@@ -569,11 +569,44 @@ async def admin_test(update: Update, context: ContextTypes.DEFAULT_TYPE, current
         if total is not None:
             passed = total - failures - errors - skipped
 
-        # Collect failing / erroring test names (short list)
+        # Collect failing / erroring test names (short list) using several
+        # heuristics to handle variations in test runner output. We prefer the
+        # bare test method/function name (e.g. `test_example`) but fall back to
+        # other patterns when necessary. Preserve output order and deduplicate.
         failed_names = []
-        for m in re.finditer(r'^(FAIL|ERROR):\s+(.+)$', out_text, flags=re.M):
-            name = m.group(2).strip()
-            failed_names.append(name)
+
+        # Pattern A: lines like "FAIL: test_example (tests.test_sample.ExampleTest)"
+        for m in re.finditer(r'^(?:FAIL|ERROR):\s*([^\s(]+)', out_text, flags=re.M):
+            failed_names.append(m.group(1).strip())
+
+        # Pattern B: verbose lines like "test_example (tests.test_sample.ExampleTest) ... FAIL"
+        for m in re.finditer(r'^([^\s(]+)\s+\(.*\)\s+\.\.\.\s+(?:FAIL|ERROR)', out_text, flags=re.M):
+            failed_names.append(m.group(1).strip())
+
+        # Pattern C: fully-qualified names after "FAIL: tests.test_mod.TestClass.test_method"
+        for m in re.finditer(r'^(?:FAIL|ERROR):\s*([^\n\r\s]+)', out_text, flags=re.M):
+            full = m.group(1).strip()
+            if '.' in full:
+                failed_names.append(full.split('.')[-1])
+            else:
+                failed_names.append(full)
+
+        # Fallback: if no explicit patterns matched but counts indicate
+        # failures/errors, look for any `test_...` identifier in the output.
+        if not failed_names and (failures > 0 or errors > 0):
+            short_candidates = re.findall(r'\btest_[A-Za-z0-9_]+\b', out_text)
+            for s in short_candidates:
+                failed_names.append(s)
+
+        # Preserve order but remove duplicates
+        if failed_names:
+            seen = set()
+            uniq = []
+            for n in failed_names:
+                if n not in seen:
+                    seen.add(n)
+                    uniq.append(n)
+            failed_names = uniq
 
         # Build concise report
         if total is not None:

@@ -18,7 +18,7 @@ Admin Handlers
   - New behavior: the admin may also send the `.zip` file and set its caption to `/update` (for example `/update test`) in the same message. When invoking `/update test` the handler will perform a preflight test-run using any `tests/run_tests.py` found in the archive; otherwise the archive is validated and installed without running tests. The caption-based upload preserves optional args by copying them into `context.args` so `test` is honored.
 
 - `admin_test(update, context, current_script_path)`:
-  - `/test` — Admin-only command that runs the repository's unit tests from the project root and replies with a concise summary: total tests, passed, failures, and errors. When failures or errors occur the reply includes a short list of the failing test names to aid triage.
+  - `/test` — Admin-only command that runs the repository's unit tests from the project root and replies with a concise summary: total tests, passed, failures, and errors. When failures or errors occur the reply includes a short list of the failing test names (method/function names only) to aid triage.
 
 - `admin_llmmodel(update, context)`:
   - `/llmmodel <model_name>` — Atomically updates the `LLM_MODEL` entry in the project's `.env` file (one directory above `src/`) to `LLM_MODEL=<model_name>`, verifies the change was written, replies to the admin showing only the updated line, and then triggers a restart via the existing `/restart` flow. Only accessible to `config.ADMIN_USER_ID`.

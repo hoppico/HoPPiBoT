@@ -1,0 +1,36 @@
+llmbot-0039 - Report failing test names in /test command
+
+When the admin sends /test command, the name of the tests with failure or error should be also reported to the admin.
+
+versioning (x.y.z): increment z section
+
+---
+Changelog:
+- Updated `src/telegram_comm.py` (`admin_test`) to extract and report the bare
+  test method/function names from the unittest output (e.g. `test_example`).
+  The extractor now deduplicates names while preserving output order.
+- Clarified `docs/telegram_comm.md` to state that `/test` reports method/function
+  names only.
+- Bumped `src/version.data` patch version to `1.5.13`.
+- Removed the original todo ticket `dev/todo/llmbot-0039.txt` and placed this
+  done file under `dev/done/llmbot-0039-done-2026-04-18.txt`.
+
+Additional fix (2026-04-18):
+- Improved `/test` output parsing to handle multiple runner output formats:
+  - Extracts names from verbose lines like `test_name (module.Class) ... FAIL`.
+  - Extracts last component from fully-qualified names like
+    `tests.test_mod.TestCase.test_name`.
+  - Falls back to searching for `test_...` tokens when necessary.
+  - Preserves order and removes duplicates.
+
+This addresses cases where failing test names were not being reported in the
+admin message due to variations in unittest output formatting.
+
+Files changed:
+- src/telegram_comm.py  (improved admin /test output parsing, comments)
+- src/version.data      (version bump to 1.5.13)
+- docs/telegram_comm.md (documentation update)
+
+Notes:
+- Existing unit tests that assert failing test names continue to pass; the
+  extraction is conservative and should work with typical `unittest` output.

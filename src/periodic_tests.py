@@ -14,6 +14,7 @@ import os
 import sys
 import asyncio
 import html
+import re
 from typing import Optional, Tuple
 
 from .config import ADMIN_USER_ID
@@ -52,19 +53,45 @@ def _extract_failed_tests(output_text: str) -> str:
     unittest runner prints per-test status in that format). If none are
     found we return a short placeholder.
     """
+    # We try several heuristics to extract the bare test method/function name
+    # (for example `test_example`) from typical unittest runner output.
     lines = output_text.splitlines()
-    failed = []
+    candidates = []
+
     for ln in lines:
         s = ln.strip()
+        # Look for lines that end with FAIL or ERROR (verbosity=2 style)
         if s.endswith('FAIL') or s.endswith('ERROR'):
-            # typical line: "test_name (module.Class) ... FAIL"
-            failed.append(s)
-    if failed:
-        return '; '.join(failed[:5])
-    # Fallback: try to find the FINAL 'FAILED (' summary line
+            # Pattern A: "FAIL: test_example (module.Class)"
+            m = re.search(r'^(?:FAIL|ERROR):\s*([^\s(]+)', s)
+            if m:
+                candidates.append(m.group(1))
+                continue
+
+            # Pattern B: "test_example (module.Class) ... FAIL"
+            m = re.search(r'^([^\s(]+)\s*\(.*\)\s*\.\.\.\s*(?:FAIL|ERROR)$', s)
+            if m:
+                candidates.append(m.group(1))
+                continue
+
+            # Fallback: record the full line if we couldn't parse a name
+            candidates.append(s)
+
+    # If we found candidate names, dedupe while preserving order and return
+    if candidates:
+        seen = set()
+        uniq = []
+        for c in candidates:
+            if c not in seen:
+                seen.add(c)
+                uniq.append(c)
+        return '; '.join(uniq[:5])
+
+    # Fallback: try to find the FINAL 'FAILED (' summary line (e.g. "FAILED (failures=1)")
     for ln in lines:
         if ln.strip().startswith('FAILED ('):
             return ln.strip()
+
     return 'No specific failed-test line found; see full log.'
 
 
