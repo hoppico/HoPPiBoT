@@ -18,7 +18,8 @@ update is processed end-to-end).
   - Registers CommandHandlers, CallbackQueryHandlers and a single
     MessageHandler (`handle_message`).
   - Admin handlers: `admin_help`, `admin_restart`, `admin_update`, `admin_log`,
-    `admin_users`, `admin_getchat`, `admin_llmmodel`, `admin_ollamaaccount`, `admin_button_callback`.
+    `admin_users`, `admin_getchat`, `admin_llmmodel`, `admin_ollamaaccount`, `admin_button_callback`, `admin_test`.
+    - `/test` - Run the project's unit test suite and report a concise summary (total, passed, failures, errors) to the admin. Lists failing test names only when failures/errors are present.
     Note: `admin_llmmodel` and `admin_ollamaaccount` perform safe on-disk `.env`
     updates: a timestamped backup is created, the file is updated atomically,
     and a lightweight test inference is run to validate the new configuration

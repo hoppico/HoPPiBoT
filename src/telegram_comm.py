@@ -16,6 +16,8 @@ import html
 import asyncio
 import time
 import json
+import sys
+import re
 from types import SimpleNamespace
 
 from telegram import Update, InlineKeyboardMarkup, InlineKeyboardButton
@@ -358,7 +360,7 @@ async def _queue_pdf_analysis(
         finally:
             await _cleanup_status()
 
-    tasks.submit_low_priority_process(
+    task = tasks.submit_low_priority_process(
         _run_pdf_analysis_job,
         job_payload,
         timeout=tasks.HEAVY_TASK_MAX_SECONDS,
@@ -367,6 +369,17 @@ async def _queue_pdf_analysis(
         on_error=_on_error,
         on_timeout=_on_timeout,
     )
+
+    # Yield once to the event loop so test harnesses that stub
+    # `submit_low_priority_process` by running the job inline and
+    # scheduling `on_done` via `create_task` have a chance to execute
+    # the scheduled callbacks before this coroutine returns. This
+    # improves determinism in unit tests without introducing a real
+    # delay in production.
+    try:
+        await asyncio.sleep(0)
+    except Exception:
+        pass
 
 
 # Admin command: show available admin operations and inline buttons
@@ -488,6 +501,107 @@ async def admin_update(update: Update, context: ContextTypes.DEFAULT_TYPE, curre
         error_str = html.escape(str(e))
         log_admin_event("error", f"Failed to update bot: {e}")
         await message.reply_text(f"❌ <b>Update failed:</b>\n<pre>{error_str}</pre>", parse_mode=ParseMode.HTML)
+
+
+# Admin command: run the project's unit tests and report a concise summary to admin
+async def admin_test(update: Update, context: ContextTypes.DEFAULT_TYPE, current_script_path: str):
+    message = update.message
+    if not message:
+        return
+
+    user_id = message.chat_id
+    if user_id != config.ADMIN_USER_ID:
+        try:
+            await message.reply_text("❌ Unauthorized: admin-only command.", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        return
+
+    await message.reply_text("🔬 Running test suite, please wait...", parse_mode=ParseMode.HTML)
+    log_admin_event("info", "Admin initiated a test run via /test.")
+
+    try:
+        script_dir = os.path.dirname(current_script_path)
+        runner_py = os.path.join(script_dir, 'tests', 'run_tests.py')
+
+        if os.path.exists(runner_py):
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, runner_py,
+                cwd=script_dir,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT
+            )
+        else:
+            proc = await asyncio.create_subprocess_exec(
+                sys.executable, '-m', 'unittest', 'discover', '-v',
+                cwd=script_dir,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.STDOUT
+            )
+
+        stdout_bytes, _ = await proc.communicate()
+        out_text = stdout_bytes.decode('utf-8', errors='replace') if stdout_bytes else ''
+
+        # Parse basic counts
+        total = None
+        failures = 0
+        errors = 0
+        skipped = 0
+
+        m_total = re.search(r'Ran\s+(\d+)\s+tests', out_text)
+        if m_total:
+            try:
+                total = int(m_total.group(1))
+            except Exception:
+                total = None
+
+        m_fail = re.search(r'failures=(\d+)', out_text)
+        if m_fail:
+            failures = int(m_fail.group(1))
+        m_err = re.search(r'errors=(\d+)', out_text)
+        if m_err:
+            errors = int(m_err.group(1))
+        m_skip = re.search(r'skipped=(\d+)', out_text)
+        if m_skip:
+            skipped = int(m_skip.group(1))
+
+        passed = None
+        if total is not None:
+            passed = total - failures - errors - skipped
+
+        # Collect failing / erroring test names (short list)
+        failed_names = []
+        for m in re.finditer(r'^(FAIL|ERROR):\s+(.+)$', out_text, flags=re.M):
+            name = m.group(2).strip()
+            failed_names.append(name)
+
+        # Build concise report
+        if total is not None:
+            summary_text = f"Total: {total}\nPassed: {passed}\nFailures: {failures}\nErrors: {errors}"
+        else:
+            summary_text = f"Failures: {failures}\nErrors: {errors}"
+
+        if failed_names:
+            failed_text = '\n'.join(failed_names)
+            body = f"🔬 Test run complete.\n\n{summary_text}\n\nFailed/Error tests:\n{failed_text}"
+        else:
+            if failures == 0 and errors == 0:
+                body = f"🔬 Test run complete.\n\n{summary_text}\n\nAll tests passed."
+            else:
+                body = f"🔬 Test run complete.\n\n{summary_text}"
+
+        try:
+            await message.reply_text(f"<pre>{html.escape(body)}</pre>", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+
+    except Exception as e:
+        error_str = html.escape(str(e))
+        log_admin_event("error", f"Failed to run tests via /test: {e}")
+        try:
+            await message.reply_text(f"❌ <b>Test run failed:</b>\n<pre>{error_str}</pre>", parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
 
 
 # Admin command: change the configured LLM model in the .env file and restart
@@ -1577,6 +1691,12 @@ def make_update_handler(current_script_path: str):
     return handler
 
 
+def make_test_handler(current_script_path: str):
+    async def handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
+        await admin_test(update, context, current_script_path)
+    return handler
+
+
 def register_handlers(app, current_script_path: str):
     app.add_handler(CommandHandler("start", start))
 
@@ -1584,6 +1704,7 @@ def register_handlers(app, current_script_path: str):
     app.add_handler(CommandHandler("help", admin_help))
     app.add_handler(CommandHandler("restart", admin_restart))
     app.add_handler(CommandHandler("update", make_update_handler(current_script_path)))
+    app.add_handler(CommandHandler("test", make_test_handler(current_script_path)))
     app.add_handler(CommandHandler("adminlog", admin_log))
     app.add_handler(CommandHandler("users", admin_users))
     app.add_handler(CommandHandler("getchat", admin_getchat))

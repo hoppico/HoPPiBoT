@@ -1,0 +1,25 @@
+llmbot-0031 - Add admin /test command to run unit tests
+
+Create a '/test' admin command. If the admin sends this command, run all the unit tests and then report to the admin:
+- total number of tests
+- total number of passed
+- total number of failed
+- total number of error
+- It should only list only the name of the tests which failed or had error, at the end.
+
+As an inspiration, you can see the code for '/update test', and then only call the test part for the newadmin '/test' command.
+
+versioning (x.y.z): increment z section
+
+
+Changelog:
+- src/telegram_comm.py: Added `admin_test` handler and `make_test_handler`; registered `/test` CommandHandler. The handler runs `tests/run_tests.py` (if present) or falls back to `python -m unittest discover -v`, parses the output, and replies with a concise summary (total, passed, failures, errors) and a short list of failing/erroring test names when present.
+- tests/test_admin_test_command.py: New unit tests that simulate subprocess test runs and assert the admin-facing summary and failing test name listing.
+- docs/bot_map.md: Documented the new `/test` admin command.
+- docs/telegram_comm.md: Documented `/test` handler and behavior.
+- src/version.data: Bumped patch version from `1.5.10` to `1.5.11`.
+- dev/todo/llmbot-0031.txt: Moved to dev/done and archived as completed on 2026-04-18.
+
+Notes:
+- Implemented parsing that prefers the project's `tests/run_tests.py` when present so the reply includes the standardized `Total/Passed/Failures/Errors` summary printed by that runner.
+- The handler sends a preformatted (escaped) reply to the admin to avoid HTML parse issues and to keep the report readable.
