@@ -151,6 +151,9 @@ flowchart TD
   When scanned PDFs produce page images the bot includes the original
   document caption (if present) in the text prompt and passes all page
   images together as a list so the LLM can inspect or compare pages.
+  The bot removes the generated page image files (e.g. JPGs) after it has
+  replied to the user's prompt to avoid accumulating temporary files in
+  per-user storage.
 - The in-memory conversation buffer `user_conversations` is capped to the
   most recent 10 entries to limit prompt size.
 - HTML sanitization is applied for local engines to avoid Telegram parse

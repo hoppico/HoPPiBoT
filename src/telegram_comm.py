@@ -270,6 +270,42 @@ async def _queue_pdf_analysis(
 
             if len(user_conversations[user_id]) > 10:
                 user_conversations[user_id] = user_conversations[user_id][-10:]
+            # After the assistant reply has been sent and the conversation
+            # updated, remove any temporary images generated for the PDF.
+            # This keeps per-user storage tidy and prevents orphaned JPGs
+            # from accumulating in the user's folder.
+            try:
+                if "images" in current_msg:
+                    for img_path in current_msg.get("images", []) or []:
+                        try:
+                            if img_path and os.path.exists(img_path):
+                                os.remove(img_path)
+                        except Exception as img_exc:
+                            log_admin_event(
+                                "warning",
+                                f"Failed to remove PDF-rendered image for user {user_id}: {img_path} ({img_exc})",
+                            )
+                # Remove references to any deleted image files from the
+                # in-memory conversation buffer so future LLM calls do not
+                # attempt to serialize non-existent files (which can cause
+                # local engine errors like missing file paths during upload).
+                try:
+                    conv = user_conversations.get(user_id, [])
+                    for entry in conv:
+                        if not isinstance(entry, dict):
+                            continue
+                        if "images" in entry:
+                            filtered = [p for p in (entry.get("images") or []) if p and os.path.exists(p)]
+                            if filtered:
+                                entry["images"] = filtered
+                            else:
+                                entry.pop("images", None)
+                except Exception:
+                    # Non-fatal: ensure cleanup doesn't break the main flow
+                    pass
+            except Exception:
+                # Protect the main flow from any cleanup failures.
+                pass
         except Exception as exc:
             log_admin_event("error", f"Failed to deliver background PDF result for user {user_id}: {exc}")
         finally:

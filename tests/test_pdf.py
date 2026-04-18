@@ -162,7 +162,6 @@ class TestPDFReplyHandling(unittest.TestCase):
                         mock_chat.return_value = 'ok'
                         with patch('src.telegram_comm.tasks.submit_low_priority_process', new=immediate_low_priority):
                             self.run_handle(message, bot)
-
                         self.assertTrue(mock_render.called)
                         self.assertTrue(mock_chat.called)
                         msgs = mock_chat.call_args[0][0]
@@ -173,6 +172,11 @@ class TestPDFReplyHandling(unittest.TestCase):
                         self.assertIn('Attached PDF pages included as images', last['content'])
                         # The original document caption should be included in the prompt
                         self.assertIn(doc.caption, last['content'])
+
+                        # Temporary JPGs generated for the PDF should be removed
+                        # after the bot replied to the user's prompt.
+                        self.assertFalse(os.path.exists(img1), msg=f"Expected {img1} to be removed")
+                        self.assertFalse(os.path.exists(img2), msg=f"Expected {img2} to be removed")
 
     def test_pdf_timeout_notifies_user(self):
         user_id = 2121
