@@ -1,0 +1,22 @@
+llmbot-0033 - Scan and remove unused module-level constants
+
+Review all the py files in src/ and tests.
+Determine which constants are not used at all, remove them. Per each removal, run all the unit tests to make sure the code is not broken.
+Then update the documentations wrt/ changes.
+versioning (x.y.z): increment z section
+
+
+Changelog:
+- Scanned all Python files in `src/` and `tests/` for module-level ALL_CAPS constants.
+- No unused module-level constants were found; therefore no constants were removed.
+- Bumped patch version to `1.5.14` in `src/version.data`.
+- Added `docs/changelog.md` with an entry for `1.5.14`.
+- Ran the unit test suite (see test run output appended separately in project logs).
+
+Unit test results:
+- Total tests run: 56
+- Passed: 56
+- Failures: 0
+- Errors: 0
+- Skipped: 0
+

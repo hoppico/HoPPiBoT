@@ -1,4 +1,0 @@
-Review all the py files in src/ and tests.
-Determine which constants are not used at all, remove them. Per each removal, run all the unit tests to make sure the code is not broken.
-Then update the documentations wrt/ changes.
-versioning (x.y.z): increment z section
