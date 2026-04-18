@@ -186,16 +186,14 @@ flowchart TD
 - Repository version data is stored in `src/version.data` and should be
   updated on releases. The file contains the released `version` and the
   `date` of the release. Example JSON: `{"version": "1.0.0", "date": "2026-04-13"}`.
-- Versioning rule for tickets: Whenever you implement a ticket, if the
-  ticket indicates it is for a major version change, increment the major
-  version (X in X.Y.Z). Otherwise, decide whether a minor (Y) or patch (Z)
-  increment is appropriate based on the importance of the ticket. Update
-  the release date in `src/version.data` accordingly.
+- Versioning rule for tickets: When implementing a ticket decide whether
+  to increment the major (X), minor (Y) or patch (Z) component. For
+  documentation-only changes and small fixes increment the patch (Z).
+  Update the release date in `src/version.data` when publishing the change.
 
-- Current release: `1.5.9` (patched 2026-04-18) — test update for llmbot-0035.
- - Current release: `1.5.10` (patched 2026-04-18) — added `deploy.py` for llmbot-0034.
+- Current release: `1.5.15` (patched 2026-04-18) — documentation sync for llmbot-0041.
 
-
+---
 ---
 
 This file is intended as a quick reference for maintainers to understand

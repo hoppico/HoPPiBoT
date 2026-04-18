@@ -1,0 +1,33 @@
+llmbot-0041 - Documentation sync and version bump
+
+Read all the python files in src/
+Read all the documentations in /docs
+Update the documentations according to the python files
+Update bot map
+Update the README.md file
+
+versioning (x.y.z): increment z section
+
+--- Changelog ---
+- Updated `src/version.data`: 1.5.14 -> 1.5.15 (date: 2026-04-18)
+- Updated documentation:
+  - `docs/bot_map.md`: cleaned Versioning section and set current release to 1.5.15
+  - `README.md`: added explicit current release line
+- Updated package docstring: `src/__init__.py` now documents current version
+- Ran test suite: `python3 tests/run_tests.py`
+  - Total: 56
+  - Passed: 56
+  - Failures: 0
+  - Errors: 0
+  - Skipped: 0
+- Created deploy archive via `python3 deploy.py`: `/home/hoppico/llm_bot/update.zip`
+
+Files modified:
+- src/version.data
+- docs/bot_map.md
+- README.md
+- src/__init__.py
+
+Notes / Next steps:
+- This ticket completed the documentation sync and a patch-version bump.
+- If further doc syncs or expanded release notes are desired, create a follow-up ticket.

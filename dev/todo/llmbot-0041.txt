@@ -1,7 +1,0 @@
-Read all the python files in src/
-Read all the documentations in /docs
-Update the documentations according to the python files
-Update bot map
-Update the README.md file
-
-versioning (x.y.z): increment z section
