@@ -406,13 +406,15 @@ async def admin_help(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "/ollamaaccount &lt;account&gt; - Update the Ollama account used and restart\n"
         "/memfree &lt;user_id&gt; &lt;ext&gt; - Delete saved files of the given extension for a user\n"
         "/restart - Restart the llmbot service on the host machine\n"
+        "/test - Run the project's unit tests and report a concise summary\n"
         "/help - Display this command list"
     )
 
     keyboard = InlineKeyboardMarkup(
         [
             [InlineKeyboardButton(text="/adminlog", callback_data="adminlog"), InlineKeyboardButton(text="/users", callback_data="users")],
-            [InlineKeyboardButton(text="/restart", callback_data="restart"), InlineKeyboardButton(text="/help", callback_data="help")]
+            [InlineKeyboardButton(text="/restart", callback_data="restart"), InlineKeyboardButton(text="/help", callback_data="help")],
+            [InlineKeyboardButton(text="/test", callback_data="test")]
         ]
     )
 
@@ -1214,6 +1216,10 @@ async def admin_button_callback(update: Update, context: ContextTypes.DEFAULT_TY
         await admin_restart(fake_update, context)
     elif action == "help":
         await admin_help(fake_update, context)
+    elif action == "test":
+        # Determine a reasonable current_script_path (fall back to repo root bot.py)
+        inferred_script = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'bot.py'))
+        await admin_test(fake_update, context, inferred_script)
     else:
         try:
             await query.message.reply_text("Unknown admin action.")

@@ -10,6 +10,7 @@ Module-level State
 Admin Handlers
 - `admin_help(update, context)`:
   - Shows an admin help message and an inline keyboard with common admin actions. Only accessible to `config.ADMIN_USER_ID`.
+  - The inline keyboard now includes a `/test` button so admins can trigger a test run from the menu.
 - `admin_restart(update, context)`:
   - Initiates a `systemctl restart llmbot` via `subprocess.Popen`. Only accessible to admin. Logs the restart event.
   - `admin_update(update, context, current_script_path)`:

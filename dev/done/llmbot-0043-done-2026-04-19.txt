@@ -1,0 +1,17 @@
+llmbot-0043 - Add /test to admin help menu and documentation
+
+Original ticket:
+add '/test' to the admin /help menu.
+update documentations.
+
+versioning (x.y.z): increment z section
+
+Changelog:
+- src/telegram_comm.py: Added "/test" to the admin help message; added a "/test" inline button to the admin keyboard; wired the admin button callback to invoke the admin_test handler.
+- src/telegram_comm.py: When invoked via the inline button, admin /test now infers a reasonable script path pointing to the repository root `bot.py` so the test runner can be located.
+- docs/telegram_comm.md: Documented the new `/test` inline button in the admin help keyboard.
+- src/version.data: Bumped version from 1.5.16 to 1.5.17 and updated release date to 2026-04-19.
+
+Notes:
+- No additional tests were required; existing unit tests cover TTS and callback behavior.
+- Deployed changes locally via `deploy.py` should be run by the operator; the automated `deploy.py` will be executed as the final step of this ticket.
