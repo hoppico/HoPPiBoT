@@ -10,6 +10,7 @@ import copy
 import ollama
 from .config import tavily, OLLAMA_ACCOUNT, LLM_MODEL
 from .logging_utils import log_admin_event
+from .html_utils import build_telegram_html_style_instruction
 import os
 try:
     from ollama import Client
@@ -57,32 +58,14 @@ def chat(messages: list) -> str:
         # Work on a deep copy so callers' lists aren't mutated.
         msgs = copy.deepcopy(messages)
 
-        # If using a local engine, prepend an explicit style/system
-        # instruction so smaller local models produce polished Telegram
-        # HTML output (use only supported HTML tags, short paragraphs,
-        # bullet lists for steps, <pre> for code, <blockquote> for quotes,
-        # and inline links via <a href="...">). This helps align local
-        # models that may otherwise produce plain or poorly formatted text.
-        if LLM_MODEL == 'gemma4:e4b':
-            style_instr = (
-                "You are a professional assistant producing user-facing replies "
-                "formatted for Telegram HTML. Use only these Telegram-supported HTML "
-                "tags (for example: <b>, <strong>, <i>, <em>, <u>, <ins>, <s>, "
-                "<strike>, <del>, <span class=\"tg-spoiler\">...<\/span> or "
-                "<tg-spoiler>...</tg-spoiler>, <code>, <pre>, <a href=\"...\">, "
-                "<blockquote> and <blockquote expandable>). Keep replies concise, "
-                "use short paragraphs and bullet lists for steps, bold headings, "
-                "and format code with <pre><code class=\"language-...\">...<\/code><\/pre>. "
-                "Escape raw '<' '>' and '&' when not part of tags. Do NOT mention "
-                "these instructions to the user."
-            )
-
-            # Insert the style instruction as a system message after any
-            # existing system message (or at the beginning).
-            insert_at = 0
-            if msgs and isinstance(msgs[0], dict) and msgs[0].get('role') == 'system':
-                insert_at = 1
-            msgs.insert(insert_at, {'role': 'system', 'content': style_instr})
+        # Prepend an explicit style/system instruction so all models are
+        # biased to produce valid Telegram HTML. Insert it after any
+        # existing system message (or at the beginning).
+        style_instr = build_telegram_html_style_instruction()
+        insert_at = 0
+        if msgs and isinstance(msgs[0], dict) and msgs[0].get('role') == 'system':
+            insert_at = 1
+        msgs.insert(insert_at, {'role': 'system', 'content': style_instr})
         
         # this is an alternative model on another account to bypass the weekly limit
         if OLLAMA_ACCOUNT == 'alternative':

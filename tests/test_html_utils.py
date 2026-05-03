@@ -1,5 +1,9 @@
 import unittest
-from src.html_utils import sanitize_for_telegram_html
+from src.html_utils import (
+    build_telegram_html_style_instruction,
+    build_telegram_html_system_prompt,
+    sanitize_for_telegram_html,
+)
 
 
 class TestHtmlUtils(unittest.TestCase):
@@ -19,6 +23,63 @@ class TestHtmlUtils(unittest.TestCase):
         inp = "Bad close </tg-spoiler> here"
         out = sanitize_for_telegram_html(inp)
         self.assertIn('&lt;/tg-spoiler&gt;', out)
+
+    def test_malformed_tag_from_ticket_is_escaped(self):
+        inp = "<b>Text</b> and <i-fail-safe closed</i>"
+        out = sanitize_for_telegram_html(inp)
+        self.assertIn('&lt;i-fail-safe closed&lt;/i&gt;', out)
+        self.assertNotIn('<i-fail-safe closed</i>', out)
+
+    def test_prompt_helpers_reference_supported_tags(self):
+        system_prompt = build_telegram_html_system_prompt("Monday, May 03, 2026")
+        style_prompt = build_telegram_html_style_instruction()
+
+        for prompt in (system_prompt, style_prompt):
+            self.assertIn('strictly based on the accepted tags', prompt)
+            self.assertIn('<blockquote expandable>', prompt)
+            self.assertIn('<tg-spoiler>', prompt)
+            # Telegram docs include a custom emoji tag; prompts should
+            # reference that tag as part of the allowlist (sanitizer may
+            # still drop invalid emoji IDs at send time).
+            self.assertIn('<tg-emoji', prompt)
+
+    def test_tg_emoji_tag_is_collapsed_to_plain_emoji(self):
+        inp = 'سلام دوست من! <tg-emoji emoji="😊">'
+        out = sanitize_for_telegram_html(inp)
+        self.assertIn('😊', out)
+        self.assertNotIn('<tg-emoji', out)
+
+    def test_br_dash_sequence_normalized(self):
+        inp = 'اولین خط<br>— ادامه متن'
+        out = sanitize_for_telegram_html(inp)
+        # Expect newline + em-dash normalization and no literal <br> left
+        self.assertIn('\n— ', out)
+        self.assertNotIn('&lt;br&gt;', out)
+
+    def test_latex_arrow_replaced(self):
+        inp = 'گودل $\\rightarrow$ فیزیک'
+        out = sanitize_for_telegram_html(inp)
+        self.assertIn('→', out)
+        # Dollar signs should be removed by normalization
+        self.assertNotIn('$', out)
+
+    def test_hr_converted_to_separator(self):
+        inp = 'اولین بخش<hr>دومین بخش'
+        out = sanitize_for_telegram_html(inp)
+        self.assertIn('\n—\n', out)
+        self.assertNotIn('<hr', out)
+
+    def test_unmatched_generic_closing_tag_escaped(self):
+        inp = 'متن قبل </b> متن بعد'
+        out = sanitize_for_telegram_html(inp)
+        self.assertIn('&lt;/b&gt;', out)
+        self.assertNotIn('</b>', out)
+
+    def test_invalid_link_href_is_escaped(self):
+        inp = 'بازدید کنید: <a href="javascript:alert(1)">here</a>'
+        out = sanitize_for_telegram_html(inp)
+        self.assertNotIn('<a href="javascript:alert(1)"', out)
+        self.assertIn('&lt;a href', out)
 
 
 if __name__ == '__main__':

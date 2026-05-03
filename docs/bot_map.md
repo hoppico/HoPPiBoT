@@ -30,13 +30,16 @@ update is processed end-to-end).
     `user_highest_msg_id` and the "sequential nuke" behavior on edits.
   - Responsible for downloading media, calling PDF/DOCX/text/image/audio
     helpers, building the prompt, calling `llm.chat`, and sending replies.
+  - Assistant replies are sanitized through `sanitize_for_telegram_html()` before they are sent so Telegram only sees supported tags.
   - Implements a per-user send throttle to avoid flooding a single chat
     with concurrent messages. The minimum interval is configurable via
     the `USER_MSG_MIN_INTERVAL` environment variable (default: 0.5 seconds).
 
 - `src/llm.py` — LLM wrapper and web search helper.
   - `chat(messages)` forwards message lists to Ollama (or local engine) and
-    returns the assistant text.
+    returns the assistant text. For the smaller local model the wrapper now
+    injects a Telegram HTML style instruction that mirrors the shared
+    allowlist prompt used by the Telegram handler.
   - `get_web_search(query)` uses Tavily when configured and returns a
     textual search context block.
 
@@ -63,9 +66,10 @@ update is processed end-to-end).
   - `extract_text_from_docx(path) -> (text, has_text)` using `python-docx`.
   - `extract_images_from_docx(path, out_dir)` to extract `word/media/` files.
 
-- `src/html_utils.py` — Defensive HTML sanitization.
+- `src/html_utils.py` — Defensive HTML sanitization and Telegram formatting helpers.
   - `sanitize_for_telegram_html(text)` ensures only Telegram-supported tags
     are kept and balances unclosed tags to avoid Telegram `BadRequest`.
+  - `build_telegram_html_system_prompt(now)` and `build_telegram_html_style_instruction()` provide the shared Telegram HTML allowlist prompt used by `src.telegram_comm` and `src.llm`.
 
 - `src/tasks.py` — Background task queue wrapper.
   - `submit(fn, *args, on_done=...)` offloads blocking synchronous work
@@ -192,7 +196,7 @@ flowchart TD
   documentation-only changes and small fixes increment the patch (Z).
   Update the release date in `src/version.data` when publishing the change.
 
-- Current release: `1.5.15` (patched 2026-04-18) — documentation sync for llmbot-0041.
+- Current release: `1.5.18` (patched 2026-05-03) — Telegram HTML formatting hardening for llmbot-0044.
 
 ---
 ---

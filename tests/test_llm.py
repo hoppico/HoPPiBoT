@@ -105,8 +105,40 @@ class TestLLM(unittest.TestCase):
                 src.llm.chat(user_msgs)
                 _, kwargs = mock_chat.call_args
                 passed_msgs = kwargs.get('messages')
-                # Confirm we inserted an extra system instruction mentioning Telegram
-                self.assertTrue(any(m.get('role') == 'system' and 'Telegram' in m.get('content', '') for m in passed_msgs))
+                # Confirm we inserted an extra Telegram HTML instruction that
+                # explicitly constrains the final answer to accepted tags.
+                matching_system_msgs = [m for m in passed_msgs if m.get('role') == 'system']
+                self.assertTrue(any('strictly based on the accepted tags' in m.get('content', '') for m in matching_system_msgs))
+                self.assertTrue(any('<blockquote expandable>' in m.get('content', '') for m in matching_system_msgs))
+        finally:
+            if orig_model is None:
+                os.environ.pop('LLM_MODEL', None)
+            else:
+                os.environ['LLM_MODEL'] = orig_model
+            importlib.reload(src.config)
+            importlib.reload(src.llm)
+
+    def test_style_instruction_injected_for_all_models(self):
+        import os
+        import importlib
+        import src
+        orig_model = os.environ.get('LLM_MODEL')
+        try:
+            for model in ('gemma4:e4b', 'gemini-3-flash-preview:cloud'):
+                os.environ['LLM_MODEL'] = model
+                importlib.reload(src.config)
+                importlib.reload(src.llm)
+                with patch('src.llm.ollama.chat') as mock_chat:
+                    mock_chat.return_value = {'message': {'content': 'ok'}}
+                    user_msgs = [
+                        {'role': 'system', 'content': 'existing system prompt'},
+                        {'role': 'user', 'content': 'Hello'}
+                    ]
+                    src.llm.chat(user_msgs)
+                    _, kwargs = mock_chat.call_args
+                    passed_msgs = kwargs.get('messages')
+                    matching_system_msgs = [m for m in passed_msgs if m.get('role') == 'system']
+                    self.assertTrue(any('strictly based on the accepted tags' in m.get('content', '') for m in matching_system_msgs))
         finally:
             if orig_model is None:
                 os.environ.pop('LLM_MODEL', None)

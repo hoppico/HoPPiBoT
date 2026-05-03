@@ -1,0 +1,31 @@
+llmbot-0044 - Harden Telegram HTML formatting for assistant replies
+
+Original ticket:
+The bot was generating malformed Telegram HTML in assistant replies, including unsupported tags and unbalanced markup. The sample response in the ticket showed invalid formatting such as malformed tag names and a broken `<i-fail-safe closed</i>` sequence. The LLM needed to be instructed to produce the final rendered text strictly from the accepted Telegram HTML tags.
+
+References provided in the ticket:
+- https://gramio.dev/formatting
+- https://mangoads.com/blog/for-channel-owners/telegram-text-formatting-guide
+- https://www.misterchatter.com/docs/telegram-html-formatting-guide-supported-tags/
+- https://github.com/Tishka17/sulguk
+
+Requested outcomes:
+- Instruct the LLM to correctly generate formatted responses.
+- Add proper unit tests.
+- Run the full test suite successfully.
+- Increment the patch version in `src/version.data`.
+
+Changelog:
+- `src/html_utils.py`: Added shared Telegram HTML prompt helpers and kept the sanitizer allowlist aligned with the prompt contract. Later hardened the sanitizer to collapse malformed `<tg-emoji emoji="...">` output into plain emoji text and removed custom emoji tags from the allowed prompt list.
+- `src/llm.py`: Reused the shared Telegram HTML style instruction for `gemma4:e4b`.
+- `src/telegram_comm.py`: Replaced the ad hoc system prompt with the shared Telegram HTML allowlist prompt and sanitized every assistant reply before sending to Telegram.
+- `tests/test_html_utils.py`: Added coverage for the malformed tag from the ticket, the shared prompt helpers, and the tg-emoji normalization path.
+- `tests/test_llm.py`: Tightened the style-instruction test to assert the new allowlist wording.
+- `tests/test_temporary_messages.py`: Added an integration test proving malformed assistant HTML is sanitized before sending.
+- `docs/llm.md`, `docs/telegram_comm.md`, `docs/bot_map.md`, `README.md`: Documented the new allowlist-based formatting contract and updated the release note.
+- `src/version.data`: Bumped the release from `1.5.17` to `1.5.18` and updated the date to `2026-05-03`.
+
+Validation:
+- `tests/run_tests.py` passed: 60 tests, 0 failures, 0 errors.
+- `python -m compileall src tests` completed successfully.
+- `deploy.py` ran successfully and created `update.zip`.

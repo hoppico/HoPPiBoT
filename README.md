@@ -81,7 +81,7 @@ Where to find more documentation
 
 Version
 - Current package version is recorded in `src/version.data`.
-- Current release: 1.5.15 (2026-04-18) — documentation sync (llmbot-0041).
+- Current release: 1.5.18 (2026-05-03) — Telegram HTML formatting hardening (llmbot-0044).
 
 Contributing
 - Please run tests before opening PRs. Keep `bot.py` minimal — the update

@@ -85,6 +85,21 @@ class TestTemporaryMessages(unittest.TestCase):
                 self.assertTrue(bot.deleted)
                 self.assertIn((user_id, message.message_id + 100), bot.deleted)
 
+    def test_assistant_response_html_is_sanitized_before_send(self):
+        user_id = 5656
+        message = DummyMessage(chat_id=user_id, message_id=12, text='Generate formatted text')
+        bot = BotStub()
+
+        malformed_response = '<b>Ready</b> <i-fail-safe closed</i>'
+
+        with patch('src.telegram_comm.get_user_dir', return_value=self.tmpdir):
+            with patch('src.llm.chat', return_value=malformed_response):
+                self.run_handle(message, bot)
+
+        self.assertTrue(message.replies)
+        self.assertIn('&lt;i-fail-safe closed&lt;/i&gt;', message.replies[-1])
+        self.assertNotIn('<i-fail-safe closed</i>', message.replies[-1])
+
     def test_processing_document_status_deleted_for_replied_doc(self):
         user_id = 6666
         doc = SimpleNamespace(file_id='f1', file_name='doc.pdf', mime_type='application/pdf', caption='PDF')

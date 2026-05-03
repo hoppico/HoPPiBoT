@@ -1,3 +1,0 @@
-
-
-versioning (x.y.z): increment z section

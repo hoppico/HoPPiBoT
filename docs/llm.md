@@ -12,6 +12,7 @@ Public Functions
 - `chat(messages: list) -> str`:
   - Sends `messages` directly to `ollama.chat(...)` (the local LLM) and returns the assistant text from `response['message']['content']`.
   - On failure, logs an error and re-raises the exception so calling code can decide how to inform the user.
+  - When `LLM_MODEL` is `gemma4:e4b`, the wrapper prepends a Telegram HTML style instruction that uses the shared allowlist from `src.html_utils`.
 
 - Important Details
  - Important Details
@@ -39,19 +40,20 @@ Public Functions
     warning. This keeps unit tests and CI environments working when the
     dedicated client isn't installed but `OLLAMA_ACCOUNT` happens to be
     set to `alternative`.
-- `get_web_search` normalizes the query a bit and limits results; it returns a text snippet that is appended to the system prompt used by `src/telegram_comm`.
- - `get_web_search` normalizes the query a bit and limits results; if the
-   Tavily client is not configured or does not implement the expected
-   `search()` method the function returns a short "Search unavailable"
-   placeholder so callers can continue building prompts without raising
-   exceptions. When Tavily is configured but raises, the function logs the
-   error and returns a compact failure message.
+ - `get_web_search` normalizes the query a bit and limits results; it returns a text snippet that is appended to the system prompt used by `src/telegram_comm`.
+   - The Telegram prompt construction path now also uses `src.html_utils.build_telegram_html_system_prompt(...)` so the allowlist is shared between the handler and the local-model style instruction.
+   - If Tavily is not configured or does not implement the expected `search()` method the function returns a short "Search unavailable" placeholder so callers can continue building prompts without raising exceptions. When Tavily is configured but raises, the function logs the error and returns a compact failure message.
+
+  - Note: Outputs from the LLM pass through a short normalization and sanitization pipeline in `src.html_utils` before being sent to Telegram. This pipeline replaces common LLM artifacts (for example `$\\rightarrow$` → `→`) and converts `<br>`-dash sequences into safe newlines so Telegram HTML parsing remains robust.
+  - Note: Outputs from the LLM pass through a short normalization and sanitization pipeline in `src.html_utils` before being sent to Telegram. This pipeline:
+    - replaces common LLM artifacts (for example `$\\rightarrow$` → `→`) and converts `<br>`-dash sequences into safe newlines;
+    - converts `<hr>` into a plain-text separator and escapes unknown or unsupported tags to prevent Telegram HTML parse errors;
+    - validates link `href` attributes (only `http(s)` and `mailto` schemes are permitted) and strips unknown attributes from allowed tags.
 
 Testing
-- Unit tests should patch `src.llm.ollama.chat` and `src.llm.tavily` to verify behavior under success and failure conditions (see `tests/test_llm.py`).
- - Unit tests should patch `src.llm.ollama.chat`, `src.llm.Client` (for the
-   `alternative` engine) and `src.llm.tavily` to verify behavior under success
-   and failure conditions (see `tests/test_llm.py`).
+- Unit tests should patch `src.llm.ollama.chat`, `src.llm.Client` (for the
+  `alternative` engine) and `src.llm.tavily` to verify behavior under success
+  and failure conditions (see `tests/test_llm.py`).
 
 Maintenance Recommendations
 - If you move to a cloud LLM or a different local runtime, keep this thin wrapper and adapt the internals rather than changing callers.

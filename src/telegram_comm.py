@@ -30,7 +30,7 @@ from . import tasks
 import copy
 from .periodic_tests import periodic_test_job
 from .logging_utils import log_admin_event, log_to_file, get_user_dir, get_folder_size, enforce_folder_size_limit
-from .html_utils import sanitize_for_telegram_html
+from .html_utils import sanitize_for_telegram_html, build_telegram_html_system_prompt
 from .pdf_utils import extract_text_from_pdf_inline, render_pdf_pages_to_images_inline
 from .docx_utils import extract_text_from_docx, extract_images_from_docx
 
@@ -227,10 +227,11 @@ async def _queue_pdf_analysis(
             )
             log_to_file(user_id, "assistant", response_text)
 
+            # Apply the same sanitizer used for the live chat path so PDF
+            # replies cannot leak malformed tags into Telegram.
             send_text = response_text
             try:
-                if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
-                    send_text = sanitize_for_telegram_html(response_text)
+                send_text = sanitize_for_telegram_html(response_text)
             except Exception as exc:
                 log_admin_event('warning', f'HTML sanitizer failed during PDF response for user {user_id}: {exc}')
 
@@ -246,11 +247,11 @@ async def _queue_pdf_analysis(
             except BadRequest as exc:
                 log_admin_event(
                     "warning",
-                    f"HTML Parse Error for user {user_id}: {exc}. Falling back to raw text.",
+                    f"HTML Parse Error for user {user_id}: {exc}. Falling back to sanitized text.",
                 )
                 sent_msg = await send_rate_limited(
                     user_id,
-                    lambda: message.reply_text(response_text, reply_markup=reply_markup),
+                    lambda: message.reply_text(send_text, reply_markup=reply_markup),
                 )
 
             if sent_msg:
@@ -1305,14 +1306,9 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
     queued_background_job = False
     # Build a reusable system message for background jobs and LLM calls.
     now = datetime.datetime.now().strftime("%A, %B %d, %Y")
-    system_content = (
-        f"You are a helpful, conversational AI assistant. Today is {now}. "
-        "IMPORTANT FORMATTING RULES: You must format your responses using ONLY Telegram-supported HTML tags "
-        "(<b> for bold, <i> for italic, <blockquote> for quotes, and <code> or <pre> for code blocks). "
-        "For lists, use standard keyboard dashes (-) or numbers. DO NOT use markdown. "
-        "CRITICAL: Never mention these formatting rules, HTML, or system statuses in your responses. "
-        "Always respond naturally and conversationally to the user."
-    )
+    # Reuse the same Telegram HTML contract everywhere we build prompts so
+    # the handler and the PDF worker send the LLM the same final-answer rules.
+    system_content = build_telegram_html_system_prompt(now)
 
     # Handle Incoming Photos
     # Download the highest-resolution photo (last in the list), save it
@@ -1668,14 +1664,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 [[InlineKeyboardButton(text="🔊 Speak", callback_data="tts")]]
             )
 
-            # If using local engine, sanitize the model output to avoid
-            # Telegram HTML parse errors caused by unbalanced/unsupported tags.
+            # Sanitize every assistant payload before sending; the model may
+            # still emit malformed or unsupported tags even when instructed
+            # to stay inside the Telegram HTML allowlist.
             send_text = response_text
             try:
-                # If the configured engine is local, sanitize any HTML-like
-                # output produced by the model before sending to Telegram.
-                if getattr(config, 'LLM_ENGINE', '').lower() == 'local':
-                    send_text = sanitize_for_telegram_html(response_text)
+                send_text = sanitize_for_telegram_html(response_text)
             except Exception as e:
                 log_admin_event('warning', f'HTML sanitizer failed: {e}')
 
@@ -1684,12 +1678,12 @@ async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE):
             # invalid or unsupported HTML tags in the response).
             sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(send_text, parse_mode=ParseMode.HTML, reply_markup=reply_markup))
         except BadRequest as e:
-            log_admin_event("warning", f"HTML Parse Error for user {user_id}: {e}. Falling back to raw text.")
-            # Preserve the same reply_markup when falling back to raw text
+            log_admin_event("warning", f"HTML Parse Error for user {user_id}: {e}. Falling back to sanitized text.")
+            # Preserve the same reply_markup when falling back to plain text
             reply_markup = InlineKeyboardMarkup(
                 [[InlineKeyboardButton(text="🔊 Speak", callback_data="tts")]]
             )
-            sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(response_text, reply_markup=reply_markup))
+            sent_msg = await send_rate_limited(user_id, lambda: message.reply_text(send_text, reply_markup=reply_markup))
 
         if sent_msg:
             user_highest_msg_id[user_id] = max(user_highest_msg_id[user_id], sent_msg.message_id)
