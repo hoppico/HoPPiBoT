@@ -114,17 +114,18 @@ Key Message Processing Flow (handle_message)
 8. Web-search integration:
    - If `user_message` contains any keyword from a small list (e.g., `search`, `find`, `look up`), call `llm.get_web_search(user_message)` and append the returned context to the system prompt.
 9. Build system prompt and messages list:
-  - The `system` role includes the current date and a strict Telegram HTML allowlist (`<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<ins>`, `<s>`, `<strike>`, `<del>`, `<span class="tg-spoiler">`, `<tg-spoiler>`, `<a href="...">`, `<code>`, `<pre>`, `<blockquote>`, `<blockquote expandable>`, and `<tg-time>`). The prompt tells the LLM that the final represented text must stay strictly within those tags. Recent messages from `user_conversations` are appended, followed by the current user message. Local image file paths are included in the message payload when available.
+  - The `system` role includes the current date and a strict Telegram HTML allowlist (`<b>`, `<strong>`, `<i>`, `<em>`, `<u>`, `<ins>`, `<s>`, `<strike>`, `<del>`, `<span class="tg-spoiler">`, `<tg-spoiler>`, `<a href="http(s)://...">`, `<a href="tg://user?id=...">`, `<a href="mailto:...">`, `<tg-emoji emoji-id="...">fallback emoji</tg-emoji>`, `<tg-time>`, `<code>`, `<pre>`, `<pre><code class="language-...">`, `<blockquote>`, and `<blockquote expandable>`). The prompt treats Telegram HTML as a strict grammar, tells the LLM to avoid unsupported tags and malformed nesting, and instructs it to fall back to plain text when unsure. Recent messages from `user_conversations` are appended, followed by the current user message. Local image file paths are included in the message payload when available.
 10. LLM call and reply:
-  - Call `llm.chat(messages)` and sanitize the assistant text before sending it to Telegram so malformed or unsupported tags are stripped/escaped consistently. If sending the response with `parse_mode=HTML` still raises `BadRequest` (HTML parse failure), fall back to sending the sanitized text without `parse_mode` and log a warning.
+  - Call `llm.chat(messages)` and sanitize the assistant text before sending it to Telegram so malformed or unsupported tags are repaired, stripped, or escaped consistently. If sending the response with `parse_mode=HTML` still raises `BadRequest` (HTML parse failure), fall back to sending the sanitized text without `parse_mode` and log a warning.
   - New normalization: before HTML sanitization the handler now runs a short normalization pass that:
     - converts `<br>` tags to newlines and collapses `<br>` followed by dash-like characters into a clean newline + em-dash sequence (`\n— `) to avoid stray inline artifacts;
     - converts common LaTeX-style inline math tokens like `$\\rightarrow$` into their Unicode equivalents (for example `→`) and strips surrounding dollar delimiters so unsupported math markup doesn't break Telegram HTML parsing.
   - Tag validation and attribute rules:
     - Unknown or unsupported tags (for example `<hr>`, `<script>`, or custom tags) are not forwarded to Telegram; `<hr>` is converted to a plain-text separator (`\n—\n`) and other unknown tags are escaped so they appear literally instead of being parsed by Telegram.
-    - Link tags `<a href="...">` are strictly validated: only `http://`, `https://`, and `mailto:` schemes are permitted. Links with other schemes or missing `href` attributes are escaped to avoid injection or parse errors.
-    - `span` is only allowed when used as a spoiler (`<span class="tg-spoiler">`); `tg-emoji` tags are dropped and the visible emoji is preserved where possible.
-    - The sanitizer canonicalizes allowed tags and strips unknown attributes to reduce the risk of malformed HTML reaching Telegram.
+    - Link tags `<a href="...">` are strictly validated: only `http://`, `https://`, `mailto:`, and `tg://user?id=...` links are permitted. Links with other schemes or missing `href` attributes are stripped so only their text content remains.
+    - Supported closing tags are validated structurally: orphan closing tags (for example stray `</b>`) are dropped, while misnested supported tags are repaired by closing inner tags first.
+    - `span` is only allowed when used as a spoiler (`<span class="tg-spoiler">`); `tg-emoji` requires a valid numeric `emoji-id`, while legacy malformed `emoji="..."` output is collapsed to visible emoji text where possible.
+    - The sanitizer preserves valid `<pre><code class="language-...">...</code></pre>` blocks and strips unknown attributes from allowed tags to reduce the risk of malformed HTML reaching Telegram.
 11. Memory capping:
    - Append the `user` and `assistant` messages to `user_conversations[user_id]` and keep only the most recent 10 entries to limit prompt size.
 

@@ -12,7 +12,7 @@ Public Functions
 - `chat(messages: list) -> str`:
   - Sends `messages` directly to `ollama.chat(...)` (the local LLM) and returns the assistant text from `response['message']['content']`.
   - On failure, logs an error and re-raises the exception so calling code can decide how to inform the user.
-  - When `LLM_MODEL` is `gemma4:e4b`, the wrapper prepends a Telegram HTML style instruction that uses the shared allowlist from `src.html_utils`.
+  - The wrapper prepends the shared Telegram HTML style instruction from `src.html_utils` on every chat call so all configured models receive the same formatting contract.
 
 - Important Details
  - Important Details
@@ -47,8 +47,8 @@ Public Functions
   - Note: Outputs from the LLM pass through a short normalization and sanitization pipeline in `src.html_utils` before being sent to Telegram. This pipeline replaces common LLM artifacts (for example `$\\rightarrow$` → `→`) and converts `<br>`-dash sequences into safe newlines so Telegram HTML parsing remains robust.
   - Note: Outputs from the LLM pass through a short normalization and sanitization pipeline in `src.html_utils` before being sent to Telegram. This pipeline:
     - replaces common LLM artifacts (for example `$\\rightarrow$` → `→`) and converts `<br>`-dash sequences into safe newlines;
-    - converts `<hr>` into a plain-text separator and escapes unknown or unsupported tags to prevent Telegram HTML parse errors;
-    - validates link `href` attributes (only `http(s)` and `mailto` schemes are permitted) and strips unknown attributes from allowed tags.
+    - converts `<hr>` into a plain-text separator, repairs misnested supported closing tags, and drops orphan supported closing tags before send time;
+    - validates link `href` attributes (only `http(s)`, `mailto:`, and `tg://user?id=...` are permitted), preserves valid `<pre><code class="language-...">` blocks, and strips unknown attributes from allowed tags.
 
 Testing
 - Unit tests should patch `src.llm.ollama.chat`, `src.llm.Client` (for the

@@ -37,9 +37,9 @@ update is processed end-to-end).
 
 - `src/llm.py` — LLM wrapper and web search helper.
   - `chat(messages)` forwards message lists to Ollama (or local engine) and
-    returns the assistant text. For the smaller local model the wrapper now
-    injects a Telegram HTML style instruction that mirrors the shared
-    allowlist prompt used by the Telegram handler.
+    returns the assistant text. The wrapper now injects a shared Telegram HTML
+    style instruction for every configured model so the allowlist and nesting
+    rules stay consistent between the LLM wrapper and Telegram handler.
   - `get_web_search(query)` uses Tavily when configured and returns a
     textual search context block.
 
@@ -68,7 +68,8 @@ update is processed end-to-end).
 
 - `src/html_utils.py` — Defensive HTML sanitization and Telegram formatting helpers.
   - `sanitize_for_telegram_html(text)` ensures only Telegram-supported tags
-    are kept and balances unclosed tags to avoid Telegram `BadRequest`.
+    are kept, repairs misnested supported closers, and drops orphan supported
+    closing tags to avoid Telegram `BadRequest`.
   - `build_telegram_html_system_prompt(now)` and `build_telegram_html_style_instruction()` provide the shared Telegram HTML allowlist prompt used by `src.telegram_comm` and `src.llm`.
 
 - `src/tasks.py` — Background task queue wrapper.
@@ -130,7 +131,7 @@ flowchart TD
   Handle --> BuildPrompt[Build system prompt + conversation context + user_message]
   BuildPrompt -->|optional| Search[get_web_search if requested]
   BuildPrompt --> LLM[llm.chat(messages)]
-  LLM --> Sanitize[sanitize_for_telegram_html (if local engine)]
+  LLM --> Sanitize[sanitize_for_telegram_html]
   Sanitize --> Send[Send reply (reply_markup: TTS button)]
   Send --> SaveMemory[Append user/assistant to user_conversations and chat_log]
 
@@ -166,8 +167,10 @@ flowchart TD
   per-user storage.
 - The in-memory conversation buffer `user_conversations` is capped to the
   most recent 10 entries to limit prompt size.
-- HTML sanitization is applied for local engines to avoid Telegram parse
-  errors; on `BadRequest` the bot falls back to sending raw text.
+- HTML sanitization is applied to assistant replies before send time to avoid
+  Telegram parse errors; the sanitizer repairs misnested supported closers,
+  drops orphan supported closing tags, and on `BadRequest` the bot falls back
+  to sending raw text.
 
 ## Where to look for behavior to change
 
@@ -196,7 +199,7 @@ flowchart TD
   documentation-only changes and small fixes increment the patch (Z).
   Update the release date in `src/version.data` when publishing the change.
 
-- Current release: `1.5.18` (patched 2026-05-03) — Telegram HTML formatting hardening for llmbot-0044.
+- Current release: `1.5.19` (patched 2026-05-24) — Telegram HTML prompt and sanitizer hardening for llmbot-0045.
 
 ---
 ---

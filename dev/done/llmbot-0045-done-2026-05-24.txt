@@ -1,0 +1,25 @@
+llmbot-0045 - Harden Telegram HTML prompt and sanitizer for orphan and misnested tags
+
+Original ticket:
+The bot already has Telegram HTML instructions, but the LLM can still hallucinate invalid tags or produce broken closing tags. One observed sample included a stray `</b>` inside Persian text, which made the rest of the message inconsistent.
+
+Requested solution:
+1. Update the admin/system prompt so the LLM is ordered to use only the currently valid Telegram HTML tags. Verify the current tag list against Telegram documentation, explicitly discourage hallucinated tags, and keep the tag usage order valid.
+2. After the response is generated, add a sanitization pass that double-checks orphan tags and tags placed in the wrong order, such as tags that were opened but not closed or closed without being opened.
+
+Versioning request:
+- Increment the `z` section of `x.y.z`.
+
+Changelog:
+- `src/html_utils.py`: Updated the shared Telegram HTML prompt text to match the current Bot API HTML tag set more closely, added explicit nesting/attribute rules, accepted documented `tg://user?id=...` inline links, preserved valid `<pre><code class="language-...">...</code></pre>` blocks, repaired misnested supported closing tags, and dropped orphan supported closing tags instead of surfacing them to users.
+- `tests/test_html_utils.py`: Added regression coverage for the stray `</b>` case from the ticket, repaired misnested tags, documented `tg://user` links, preserved code-language blocks, and updated invalid-link expectations to match the stricter sanitizer behavior.
+- `docs/llm.md`: Documented that the shared Telegram HTML style instruction is injected for all models and that the sanitizer now repairs/drops malformed supported tags while preserving valid Telegram-specific constructs.
+- `docs/telegram_comm.md`: Updated the handler documentation to reflect the stricter Telegram HTML grammar, the current supported tag set, the repaired orphan/misnested-tag behavior, and the documented link/code rules.
+- `docs/bot_map.md`: Refreshed the architecture notes and release section to describe the shared prompt contract, the repaired sanitizer flow, and the new release metadata.
+- `src/version.data`: Bumped the release from `1.5.18` to `1.5.19` and updated the release date to `2026-05-24`.
+
+Validation:
+- `python3 -m unittest tests.test_html_utils tests.test_llm -q` passed.
+- `python3 -m compileall bot.py deploy.py src tests` completed successfully.
+- `python3 tests/run_tests.py` passed: 70 tests, 0 failures, 0 errors.
+- `python3 deploy.py` ran successfully and created `update.zip`.

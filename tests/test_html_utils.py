@@ -19,10 +19,11 @@ class TestHtmlUtils(unittest.TestCase):
         self.assertNotIn('<unknown>', out)
         self.assertIn('&lt;unknown&gt;', out)
 
-    def test_unmatched_closing_escaped(self):
+    def test_unmatched_closing_supported_tag_is_dropped(self):
         inp = "Bad close </tg-spoiler> here"
         out = sanitize_for_telegram_html(inp)
-        self.assertIn('&lt;/tg-spoiler&gt;', out)
+        self.assertNotIn('</tg-spoiler>', out)
+        self.assertNotIn('&lt;/tg-spoiler&gt;', out)
 
     def test_malformed_tag_from_ticket_is_escaped(self):
         inp = "<b>Text</b> and <i-fail-safe closed</i>"
@@ -36,8 +37,10 @@ class TestHtmlUtils(unittest.TestCase):
 
         for prompt in (system_prompt, style_prompt):
             self.assertIn('strictly based on the accepted tags', prompt)
+            self.assertIn('Treat Telegram HTML as a strict grammar', prompt)
             self.assertIn('<blockquote expandable>', prompt)
             self.assertIn('<tg-spoiler>', prompt)
+            self.assertIn('tg://user?id=', prompt)
             # Telegram docs include a custom emoji tag; prompts should
             # reference that tag as part of the allowlist (sanitizer may
             # still drop invalid emoji IDs at send time).
@@ -72,14 +75,40 @@ class TestHtmlUtils(unittest.TestCase):
     def test_unmatched_generic_closing_tag_escaped(self):
         inp = 'متن قبل </b> متن بعد'
         out = sanitize_for_telegram_html(inp)
-        self.assertIn('&lt;/b&gt;', out)
+        self.assertNotIn('&lt;/b&gt;', out)
         self.assertNotIn('</b>', out)
 
-    def test_invalid_link_href_is_escaped(self):
+    def test_invalid_link_href_is_stripped(self):
         inp = 'بازدید کنید: <a href="javascript:alert(1)">here</a>'
         out = sanitize_for_telegram_html(inp)
         self.assertNotIn('<a href="javascript:alert(1)"', out)
-        self.assertIn('&lt;a href', out)
+        self.assertNotIn('&lt;a href', out)
+        self.assertIn('here', out)
+
+    def test_misnested_supported_tags_are_repaired(self):
+        inp = 'A <b>bold <i>italics</b> tail</i>'
+        out = sanitize_for_telegram_html(inp)
+        self.assertEqual(out, 'A <b>bold <i>italics</i></b> tail')
+
+    def test_ticket_orphan_bold_close_is_dropped(self):
+        inp = (
+            'یکی از جدیدترین موضوعات در CyberInsider</b> '
+            'در مورد «بهره\u200cبرداری» است.'
+        )
+        out = sanitize_for_telegram_html(inp)
+        self.assertIn('CyberInsider', out)
+        self.assertNotIn('</b>', out)
+        self.assertNotIn('&lt;/b&gt;', out)
+
+    def test_valid_tg_user_link_is_preserved(self):
+        inp = '<a href="tg://user?id=123456789">Inline mention</a>'
+        out = sanitize_for_telegram_html(inp)
+        self.assertEqual(out, inp)
+
+    def test_pre_code_language_class_is_preserved(self):
+        inp = '<pre><code class="language-python">print(1)</code></pre>'
+        out = sanitize_for_telegram_html(inp)
+        self.assertEqual(out, inp)
 
 
 if __name__ == '__main__':
